@@ -138,3 +138,4 @@ export interface AgentRunRepository {
 }
 
 export * from "./llm.js";
+export * from "./memory.js";

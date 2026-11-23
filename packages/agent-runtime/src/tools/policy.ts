@@ -1,4 +1,3 @@
-
 import type { ToolPolicy } from "./types.js";
 
 export const DEFAULT_TOOL_POLICY: ToolPolicy = {
