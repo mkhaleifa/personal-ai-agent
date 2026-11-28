@@ -1,12 +1,6 @@
-
 import Groq from "groq-sdk";
 
-import type {
-    LLMMessage,
-    LLMGenerationOptions,
-    LLMProvider,
-    LLMResponse,
-} from "@personal-agent/core";
+import type {LLMMessage, LLMGenerationOptions, LLMProvider, LLMResponse,} from "@personal-agent/core";
 
 export interface GroqProviderOptions {
     apiKey: string;

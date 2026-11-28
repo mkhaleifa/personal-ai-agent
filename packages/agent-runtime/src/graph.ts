@@ -2,6 +2,7 @@ import { END, START, StateGraph } from "@langchain/langgraph";
 
 import type {
     AgentRunRepository,
+    AgentStreamEvent,
     DocumentRetriever,
     MemoryRetriever,
     LLMMessage,
@@ -55,6 +56,9 @@ export interface AgentRuntimeDependencies {
     documentMinSimilarity?: number;
     memoryMinSimilarity?: number;
 
+    /** Receives progress events (used for SSE streaming). Optional. */
+    onEvent?: (event: AgentStreamEvent) => void;
+
     logger?: { warn(message: string, meta?: unknown): void };
 }
 
@@ -69,11 +73,26 @@ export function createAgentGraph(
         toolPolicy,
         documentRetriever,
         memoryRetriever,
+        onEvent,
         logger,
     } = dependencies;
 
     const documentMinSimilarity = dependencies.documentMinSimilarity ?? 0.3;
     const memoryMinSimilarity = dependencies.memoryMinSimilarity ?? 0.3;
+
+    // A failing listener (for example a closed connection) must never break the run.
+    function emit(event: AgentStreamEvent): void {
+        if (!onEvent) return;
+
+        try {
+            onEvent(event);
+        } catch (error) {
+            logger?.warn("Stream event handler failed", {
+                type: event.type,
+                error: String(error),
+            });
+        }
+    }
 
     function getRequestedTools(state: AgentStateType) {
         const lastMessage = state.messages[state.messages.length - 1];
@@ -89,6 +108,12 @@ export function createAgentGraph(
         if (!run) {
             throw new Error("Agent run not found");
         }
+
+        emit({
+            type: "run_started",
+            runId: state.runId,
+            conversationId: state.conversationId,
+        });
 
         return {};
     }
@@ -169,8 +194,13 @@ export function createAgentGraph(
             });
         }
 
-        // TEMPORARY: remove once retrieval is confirmed working.
-        console.log("[graph] retrieval", {
+        emit({
+            type: "context_retrieved",
+            memories: memoryResults.length,
+            documents: documentResults.length,
+        });
+
+        console.log("[graph] scores", {
             memories: memoryResults.map((r) => Number(r.similarity.toFixed(3))),
             documents: documentResults.map((r) => Number(r.similarity.toFixed(3))),
         });
@@ -184,7 +214,6 @@ export function createAgentGraph(
             documentResults.length > 0
                 ? buildRAGContext(documentResults)
                 : { text: "" };
-
 
         if (!memoryContext.text && !documentContext.text) {
             return {};
@@ -274,7 +303,6 @@ export function createAgentGraph(
         ) {
             return "tool_limit";
         }
-
         return "execute_tools";
     }
 
@@ -284,10 +312,15 @@ export function createAgentGraph(
         if (requestedTools.length === 0) {
             throw new Error("Tool execution node received no tool calls");
         }
-
         const toolMessages: LLMMessage[] = [];
 
         for (const toolCall of requestedTools) {
+            emit({
+                type: "tool_start",
+                toolCallId: toolCall.id,
+                name: toolCall.name,
+            });
+
             const result = await toolRegistry.execute(
                 {
                     id: toolCall.id,
@@ -301,6 +334,14 @@ export function createAgentGraph(
                 toolPolicy,
             );
 
+            emit({
+                type: "tool_end",
+                toolCallId: toolCall.id,
+                name: toolCall.name,
+                success: result.success,
+                durationMs: result.durationMs,
+            });
+
             toolMessages.push({
                 role: "tool",
                 toolCallId: toolCall.id,
@@ -313,7 +354,6 @@ export function createAgentGraph(
                 }),
             });
         }
-
         return {
             messages: [...state.messages, ...toolMessages],
             toolCallCount: state.toolCallCount + requestedTools.length,
@@ -338,7 +378,6 @@ export function createAgentGraph(
             },
             state.userId,
         );
-
         return {};
     }
 
@@ -352,7 +391,6 @@ export function createAgentGraph(
         if (!run) {
             throw new Error("Failed to complete agent run");
         }
-
         return {};
     }
 

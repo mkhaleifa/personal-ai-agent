@@ -142,3 +142,4 @@ export * from "./memory.js";
 export * from "./embedding.js";
 export * from "./document.js";
 export * from "./rag.js";
+export * from "./events.js";
