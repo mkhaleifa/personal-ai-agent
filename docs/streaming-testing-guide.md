@@ -374,4 +374,3 @@ docker exec -it personal-agent-db psql -U agent -d personal_agent \
 3. **Cancel a run** with an `AbortController`, if time allows.
 4. **Split Markdown by heading** in `text-chunker.ts`, then re-ingest the document and compare scores.
 5. **Day 18:** the web chat UI that consumes the `/stream` endpoint.
-6. Commit and push to GitHub, with `.env` files kept out of the repository.
