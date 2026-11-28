@@ -1,19 +1,22 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
-import { registerAgentRoutes } from "./routes/agent.js";
+import { registerAgentRoutes, type AgentRetrievers } from "./routes/agent.js";
 import type { createRepositories } from "@personal-agent/infrastructure";
 
 import { registerUserRoutes } from "./routes/users.js";
 import { registerConversationRoutes } from "./routes/conversations.js";
 import type { LLMProvider } from "@personal-agent/core";
+import type { MemoryIngestionService } from "@personal-agent/memory";
 import { registerAIRoutes } from "./routes/ai.js";
 
 type Repositories = ReturnType<typeof createRepositories>;
 
 export async function createApp(
     repositories: Repositories,
-    llmProvider: LLMProvider | null = null
-){
+    llmProvider: LLMProvider | null = null,
+    memoryIngestion: MemoryIngestionService | null = null,
+    retrievers: AgentRetrievers = {},
+) {
     const app = Fastify({
         logger: true,
     });
@@ -24,16 +27,14 @@ export async function createApp(
         methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     });
 
-    await registerAIRoutes(
-        app,
-        repositories,
-        llmProvider
-    );
+    await registerAIRoutes(app, repositories, llmProvider);
 
     await registerAgentRoutes(
         app,
         repositories,
-        llmProvider
+        llmProvider,
+        memoryIngestion,
+        retrievers,
     );
 
     app.get("/health", async () => {

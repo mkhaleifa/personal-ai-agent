@@ -1,23 +1,28 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import {
-    createRepositories,
-} from "@personal-agent/infrastructure";
+import { createRepositories } from "@personal-agent/infrastructure";
 
-
+import type { MemoryIngestionService } from "@personal-agent/memory";
 
 import {
     createAgentGraph,
     createDefaultToolRegistry,
     DEFAULT_TOOL_POLICY,
+    type AgentRuntimeDependencies,
 } from "@personal-agent/agent-runtime";
 
-import type {
-    LLMProvider,
-} from "@personal-agent/core";
+import type { LLMProvider } from "@personal-agent/core";
 
 type Repositories = ReturnType<typeof createRepositories>;
+
+export type AgentRetrievers = Pick<
+    AgentRuntimeDependencies,
+    | "documentRetriever"
+    | "memoryRetriever"
+    | "documentMinSimilarity"
+    | "memoryMinSimilarity"
+>;
 
 const paramsSchema = z.object({
     id: z.string().uuid(),
@@ -30,14 +35,19 @@ const bodySchema = z.object({
 export async function registerAgentRoutes(
     app: FastifyInstance,
     repositories: Repositories,
-    provider: LLMProvider | null
+    provider: LLMProvider | null,
+    memoryIngestion: MemoryIngestionService | null = null,
+    retrievers: AgentRetrievers = {},
 ): Promise<void> {
     app.post(
         "/api/conversations/:id/agent-runs",
         async (request, reply) => {
             const userId = request.headers["x-user-id"];
 
-            if ( typeof userId !== "string" || !z.string().uuid().safeParse(userId).success ){
+            if (
+                typeof userId !== "string" ||
+                !z.string().uuid().safeParse(userId).success
+            ) {
                 return reply.code(401).send({
                     error: "A valid x-user-id header is required",
                 });
@@ -79,7 +89,7 @@ export async function registerAgentRoutes(
             const conversation =
                 await repositories.conversations.findById(
                     conversationId,
-                    userId
+                    userId,
                 );
 
             if (!conversation) {
@@ -94,14 +104,12 @@ export async function registerAgentRoutes(
                     role: "user",
                     content: body.data.message,
                 },
-                userId
+                userId,
             );
 
             const run = await repositories.agentRuns.create({
                 conversationId,
             });
-
-
 
             const graph = createAgentGraph({
                 provider,
@@ -109,6 +117,11 @@ export async function registerAgentRoutes(
                 agentRuns: repositories.agentRuns,
                 toolRegistry: createDefaultToolRegistry(),
                 toolPolicy: DEFAULT_TOOL_POLICY,
+                ...retrievers,
+                logger: {
+                    warn: (message, meta) =>
+                        request.log.warn({ meta }, message),
+                },
             });
 
             try {
@@ -118,6 +131,22 @@ export async function registerAgentRoutes(
                     runId: run.id,
                 });
 
+                if (memoryIngestion) {
+                    void memoryIngestion
+                        .ingest(userId, [
+                            {
+                                id: userMessage.id,
+                                role: "user",
+                                content: userMessage.content,
+                            },
+                        ])
+                        .catch((err) =>
+                            request.log.error(
+                                { err, runId: run.id },
+                                "Memory ingestion failed",
+                            ),
+                        );
+                }
 
                 return reply.code(200).send({
                     data: {
@@ -133,7 +162,7 @@ export async function registerAgentRoutes(
             } catch (error) {
                 request.log.error(
                     { err: error, runId: run.id },
-                    "Agent execution failed"
+                    "Agent execution failed",
                 );
 
                 try {
@@ -141,12 +170,12 @@ export async function registerAgentRoutes(
                         run.id,
                         error instanceof Error
                             ? error.message
-                            : "Unknown agent execution error"
+                            : "Unknown agent execution error",
                     );
                 } catch (persistenceError) {
                     request.log.error(
                         { err: persistenceError, runId: run.id },
-                        "Failed to mark agent run as failed"
+                        "Failed to mark agent run as failed",
                     );
                 }
 
@@ -155,6 +184,6 @@ export async function registerAgentRoutes(
                     runId: run.id,
                 });
             }
-        }
+        },
     );
 }

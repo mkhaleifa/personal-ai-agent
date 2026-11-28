@@ -1,3 +1,5 @@
+import {SimilarMemory} from "./embedding.js";
+
 export type MemoryKind = "semantic" | "episodic";
 
 export type MemoryCategory =
@@ -96,3 +98,13 @@ export interface MemoryRepository {
     ): Promise<boolean>;
 }
 
+export interface MemoryRetriever {
+    retrieve(
+        userId: string,
+        query: string,
+        options?: {
+            limit?: number;
+            minSimilarity?: number;
+        },
+    ): Promise<SimilarMemory[]>;
+}

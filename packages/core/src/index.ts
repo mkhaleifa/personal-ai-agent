@@ -139,3 +139,6 @@ export interface AgentRunRepository {
 
 export * from "./llm.js";
 export * from "./memory.js";
+export * from "./embedding.js";
+export * from "./document.js";
+export * from "./rag.js";

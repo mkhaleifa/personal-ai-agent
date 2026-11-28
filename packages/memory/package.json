@@ -12,12 +12,16 @@
     }
   },
   "scripts": {
+    "embed:existing": "tsx src/embed-existing-memories.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
     "@personal-agent/core": "workspace:*",
+    "@personal-agent/infrastructure": "workspace:*",
+    "@personal-agent/integrations": "workspace:*",
+
     "zod": "^4.6.7"
   },
   "devDependencies": {

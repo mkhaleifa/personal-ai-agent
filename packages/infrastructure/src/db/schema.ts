@@ -10,6 +10,7 @@ import {
     date,
     real,
     uniqueIndex,
+    customType ,
 } from "drizzle-orm/pg-core";
 
 export const messageRoleEnum = pgEnum("message_role", [
@@ -27,6 +28,33 @@ export const agentRunStatusEnum = pgEnum("agent_run_status", [
     "failed",
     "cancelled",
 ]);
+
+export const documentSourceTypeEnum = pgEnum(
+    "document_source_type",
+    ["pdf", "txt", "markdown"],
+);
+
+export const documentStatusEnum = pgEnum(
+    "document_status",
+    ["processing", "ready", "failed"],
+);
+
+export const vector384 = customType<{
+    data: number[];
+    driverData: string;
+}>({
+    dataType() {
+        return "vector(384)";
+    },
+
+    toDriver(value) {
+        return `[${value.join(",")}]`;
+    },
+
+    fromDriver(value) {
+        return value.slice(1, -1).split(",").map(Number);
+    },
+});
 
 export const users = pgTable("users", {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -251,8 +279,163 @@ export const memories = pgTable(
         uniqueIndex("memories_unique_content_idx").on(
             table.userId,
             table.kind,
-            table.category,
             table.normalizedContent,
         ),
+    ],
+);
+
+
+export const memoryEmbeddings = pgTable(
+    "memory_embeddings",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+
+        memoryId: uuid("memory_id").notNull().references(() => memories.id, {
+                onDelete: "cascade",
+            }),
+
+        model: text("model").notNull(),
+
+        dimensions: integer("dimensions").notNull().default(384),
+
+        embedding: vector384("embedding").notNull(),
+
+        createdAt: timestamp("created_at", {
+            withTimezone: true,
+            mode: "date",
+        })
+            .defaultNow()
+            .notNull(),
+
+        updatedAt: timestamp("updated_at", {
+            withTimezone: true,
+            mode: "date",
+        })
+            .defaultNow()
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex("memory_embeddings_memory_model_idx").on(
+            table.memoryId,
+            table.model,
+        ),
+
+        index("memory_embeddings_model_idx").on(table.model),
+    ],
+);
+
+
+
+export const documents = pgTable(
+    "documents",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+
+        userId: uuid("user_id").notNull().references(() => users.id, {
+                onDelete: "cascade",
+            }),
+
+        filename: text("filename").notNull(),
+
+        sourceType: documentSourceTypeEnum("source_type").notNull(),
+
+        mimeType: text("mime_type"),
+
+        contentHash: text("content_hash").notNull(),
+
+        status: documentStatusEnum("status").notNull().default("processing"),
+
+        error: text("error"),
+
+        createdAt: timestamp("created_at", {
+            withTimezone: true,
+            mode: "date",
+        }).defaultNow().notNull(),
+
+        updatedAt: timestamp("updated_at", {
+            withTimezone: true,
+            mode: "date",
+        }).defaultNow().notNull(),
+    },
+    (table) => [
+        index("documents_user_id_idx").on(table.userId),
+        uniqueIndex("documents_user_hash_idx").on(
+            table.userId,
+            table.contentHash,
+        ),
+    ],
+);
+
+export const documentChunks = pgTable(
+    "document_chunks",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+
+        documentId: uuid("document_id")
+            .notNull()
+            .references(() => documents.id, {
+                onDelete: "cascade",
+            }),
+
+        userId: uuid("user_id")
+            .notNull()
+            .references(() => users.id, {
+                onDelete: "cascade",
+            }),
+
+        chunkIndex: integer("chunk_index").notNull(),
+
+        content: text("content").notNull(),
+
+        characterCount: integer("character_count").notNull(),
+
+        createdAt: timestamp("created_at", {
+            withTimezone: true,
+            mode: "date",
+        }).defaultNow().notNull(),
+    },
+    (table) => [
+        index("document_chunks_document_id_idx").on(table.documentId),
+        index("document_chunks_user_id_idx").on(table.userId),
+        uniqueIndex("document_chunks_document_index_idx").on(
+            table.documentId,
+            table.chunkIndex,
+        ),
+    ],
+);
+
+export const documentChunkEmbeddings = pgTable(
+    "document_chunk_embeddings",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+
+        chunkId: uuid("chunk_id")
+            .notNull()
+            .references(() => documentChunks.id, {
+                onDelete: "cascade",
+            }),
+
+        model: text("model").notNull(),
+
+        dimensions: integer("dimensions").notNull().default(384),
+
+        embedding: vector384("embedding").notNull(),
+
+        createdAt: timestamp("created_at", {
+            withTimezone: true,
+            mode: "date",
+        }).defaultNow().notNull(),
+
+        updatedAt: timestamp("updated_at", {
+            withTimezone: true,
+            mode: "date",
+        }).defaultNow().notNull(),
+    },
+    (table) => [
+        uniqueIndex("document_chunk_embeddings_chunk_model_idx").on(
+            table.chunkId,
+            table.model,
+        ),
+        index("document_chunk_embeddings_model_idx").on(table.model),
     ],
 );

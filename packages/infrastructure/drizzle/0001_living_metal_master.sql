@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS vector;
+
 CREATE TYPE "public"."memory_category" AS ENUM('profile', 'preference', 'skill', 'goal', 'project', 'constraint', 'fact');--> statement-breakpoint
 CREATE TYPE "public"."memory_kind" AS ENUM('semantic', 'episodic');--> statement-breakpoint
 CREATE TABLE "memories" (

@@ -1,4 +1,3 @@
-
 import {
     and,
     desc,
@@ -67,6 +66,9 @@ export class DrizzleMemoryRepository
             }
         }
 
+        // The conflict target must match the unique index exactly:
+        // (user_id, kind, normalized_content). Category is intentionally
+        // not part of it, because the model picks categories inconsistently.
         const [inserted] = await this.db
             .insert(memories)
             .values({
@@ -85,7 +87,6 @@ export class DrizzleMemoryRepository
                 target: [
                     memories.userId,
                     memories.kind,
-                    memories.category,
                     memories.normalizedContent,
                 ],
             })
@@ -98,7 +99,8 @@ export class DrizzleMemoryRepository
             };
         }
 
-        // A duplicate already exists.
+        // A duplicate already exists. Look it up with the same
+        // columns as the index (no category).
         const [existing] = await this.db
             .select()
             .from(memories)
@@ -106,10 +108,6 @@ export class DrizzleMemoryRepository
                 and(
                     eq(memories.userId, input.userId),
                     eq(memories.kind, input.candidate.kind),
-                    eq(
-                        memories.category,
-                        input.candidate.category,
-                    ),
                     eq(
                         memories.normalizedContent,
                         input.normalizedContent,

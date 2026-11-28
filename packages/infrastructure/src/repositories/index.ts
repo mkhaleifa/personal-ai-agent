@@ -5,6 +5,8 @@ import { createConversationRepository } from "./conversation.repository.js";
 import { createMessageRepository } from "./message.repository.js";
 import {DrizzleAgentRunRepository} from "./agent-run.repository.js";
 import {DrizzleMemoryRepository} from "./memory.repository.js";
+import {DrizzleMemoryEmbeddingRepository} from "./memory-embedding.repository.js";
+import { DrizzleDocumentRepository } from "./document.repository.js";
 
 export function createRepositories(db: AppDatabase) {
     return {
@@ -18,9 +20,11 @@ export function createRepositories(db: AppDatabase) {
 
         memories: new DrizzleMemoryRepository(db),
 
+        memoryEmbeddings: new DrizzleMemoryEmbeddingRepository(db),
 
+        documents: new DrizzleDocumentRepository(db),
     };
 }
-export {
-    DrizzleMemoryRepository,
-};
+export {DrizzleMemoryRepository,};
+
+export { DrizzleDocumentRepository } from "./document.repository.js";
