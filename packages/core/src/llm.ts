@@ -33,6 +33,9 @@ export interface LLMGenerationOptions {
     temperature?: number;
     maxCompletionTokens?: number;
     tools?: LLMToolDefinition[];
+
+    /** Aborts the request when the run is cancelled. */
+    signal?: AbortSignal;
 }
 
 export interface LLMTokenUsage {
@@ -51,16 +54,6 @@ export interface LLMResponse {
     toolCalls?: LLMToolCall[];
 }
 
-
-export type LLMStreamEvent = {
-    type: "text_delta";
-    text: string;
-}
-    | {
-    type: "completed";
-    response: LLMResponse;
-};
-
 export interface LLMProvider {
     readonly name: string;
 
@@ -68,9 +61,4 @@ export interface LLMProvider {
         messages: readonly LLMMessage[],
         options?: LLMGenerationOptions
     ): Promise<LLMResponse>;
-
-    stream?(
-        messages: readonly LLMMessage[],
-        options?: LLMGenerationOptions
-    ): AsyncIterable<LLMStreamEvent>;
 }

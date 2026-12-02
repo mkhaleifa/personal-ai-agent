@@ -1,5 +1,4 @@
-import { eq } from "drizzle-orm";
-
+import {and, eq, inArray,} from "drizzle-orm";
 import type {
     AgentRun,
     AgentRunRepository,
@@ -7,16 +6,13 @@ import type {
     CreateAgentRunInput,
 } from "@personal-agent/core";
 
-import { agentRuns } from "../db/schema.js";
+import {agentRuns, conversations,} from "../db/schema.js";
 import { createDatabase } from "../db/client.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
 
-export class DrizzleAgentRunRepository
-    implements AgentRunRepository
-{
+export class DrizzleAgentRunRepository implements AgentRunRepository {
     constructor(private readonly db: Database) {}
-
     async create(input: CreateAgentRunInput): Promise<AgentRun> {
         const [run] = await this.db
             .insert(agentRuns)
@@ -34,7 +30,6 @@ export class DrizzleAgentRunRepository
 
         return run;
     }
-
     async markRunning(id: string): Promise<AgentRun | null> {
         const [run] = await this.db
             .update(agentRuns)
@@ -42,15 +37,19 @@ export class DrizzleAgentRunRepository
                 status: "running",
                 startedAt: new Date(),
             })
-            .where(eq(agentRuns.id, id))
+            .where(
+                and(
+                    eq(agentRuns.id, id),
+                    eq(agentRuns.status, "pending"),
+                ),
+            )
             .returning();
 
         return run ?? null;
     }
-
     async complete(
         id: string,
-        input: CompleteAgentRunInput
+        input: CompleteAgentRunInput,
     ): Promise<AgentRun | null> {
         const [run] = await this.db
             .update(agentRuns)
@@ -62,15 +61,18 @@ export class DrizzleAgentRunRepository
                 completedAt: new Date(),
                 error: null,
             })
-            .where(eq(agentRuns.id, id))
+            .where(
+                and(
+                    eq(agentRuns.id, id),
+                    eq(agentRuns.status, "running"),
+                ),
+            )
             .returning();
-
         return run ?? null;
     }
-
     async fail(
         id: string,
-        error: string
+        error: string,
     ): Promise<AgentRun | null> {
         const [run] = await this.db
             .update(agentRuns)
@@ -80,9 +82,60 @@ export class DrizzleAgentRunRepository
                 stopReason: "error",
                 completedAt: new Date(),
             })
-            .where(eq(agentRuns.id, id))
+            .where(
+                and(
+                    eq(agentRuns.id, id),
+                    inArray(agentRuns.status, ["pending", "running"]),
+                ),
+            )
             .returning();
 
         return run ?? null;
     }
+
+    async findByIdForUser(
+        id: string,
+        userId: string,
+    ): Promise<AgentRun | null> {
+        const [result] = await this.db
+            .select({
+                run: agentRuns,
+            })
+            .from(agentRuns)
+            .innerJoin(
+                conversations,
+                eq(agentRuns.conversationId, conversations.id),
+            )
+            .where(
+                and(
+                    eq(agentRuns.id, id),
+                    eq(conversations.userId, userId),
+                ),
+            )
+            .limit(1);
+        return result?.run ?? null;
+    }
+    async cancel(
+        id: string,
+        reason: string,
+    ): Promise<AgentRun | null> {
+        const [run] = await this.db
+            .update(agentRuns)
+            .set({
+                status: "cancelled",
+                stopReason: reason,
+                error: null,
+                completedAt: new Date(),
+            })
+            .where(
+                and(
+                    eq(agentRuns.id, id),
+                    inArray(agentRuns.status, ["pending", "running"]),
+                ),
+            )
+            .returning();
+
+        return run ?? null;
+    }
+
 }

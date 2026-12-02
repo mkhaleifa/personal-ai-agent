@@ -36,6 +36,20 @@
       "when": 1795849257127,
       "tag": "0004_tricky_caretaker",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795943452430,
+      "tag": "0005_curious_ogun",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795952199462,
+      "tag": "0006_mushy_captain_midlands",
+      "breakpoints": true
     }
   ]
 }

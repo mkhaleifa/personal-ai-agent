@@ -1,66 +1,130 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 
-import { createRepositories } from "@personal-agent/infrastructure";
+import type { createRepositories } from "@personal-agent/infrastructure";
+import { formatSse } from "@personal-agent/core";
 
-import type { MemoryIngestionService } from "@personal-agent/memory";
-
-import {
-    createAgentGraph,
-    createDefaultToolRegistry,
-    DEFAULT_TOOL_POLICY,
-    type AgentRuntimeDependencies,
-} from "@personal-agent/agent-runtime";
-
-import {
-    formatSse,
-    type AgentStreamEvent,
-    type LLMProvider,
-} from "@personal-agent/core";
+import type { RunManager, RunStartInput } from "../services/run-manager.js";
 
 type Repositories = ReturnType<typeof createRepositories>;
 
-export type AgentRetrievers = Pick<
-    AgentRuntimeDependencies,
-    | "documentRetriever"
-    | "memoryRetriever"
-    | "documentMinSimilarity"
-    | "memoryMinSimilarity"
->;
-
-const paramsSchema = z.object({
+const conversationParamsSchema = z.object({
     id: z.string().uuid(),
+});
+
+const runParamsSchema = z.object({
+    runId: z.string().uuid(),
 });
 
 const bodySchema = z.object({
     message: z.string().trim().min(1).max(12000),
 });
 
-interface PreparedRun {
-    provider: LLMProvider;
-    userId: string;
-    conversationId: string;
-    userMessageId: string;
-    userMessageContent: string;
-    runId: string;
+const eventIdSchema = z.coerce.number().int().min(0);
+
+function readLastEventId(request: FastifyRequest): number {
+    const header = request.headers["last-event-id"];
+    const query = (request.query as { after?: string } | undefined)?.after;
+
+    const parsed = eventIdSchema.safeParse(
+        typeof header === "string" ? header : query,
+    );
+
+    return parsed.success ? parsed.data : 0;
+}
+
+// Takes over the raw response and sends the SSE headers.
+function openEventStream(reply: FastifyReply): void {
+    reply.hijack();
+
+    // Keep the headers that plugins (CORS) already set on the reply.
+    for (const [name, value] of Object.entries(reply.getHeaders())) {
+        if (value !== undefined) {
+            reply.raw.setHeader(name, value as string | number | string[]);
+        }
+    }
+
+    reply.raw.setHeader("Content-Type", "text/event-stream");
+    reply.raw.setHeader("Cache-Control", "no-cache, no-transform");
+    reply.raw.setHeader("Connection", "keep-alive");
+    reply.raw.setHeader("X-Accel-Buffering", "no");
+
+    reply.raw.writeHead(200);
+    reply.raw.flushHeaders();
+}
+
+// Replays stored events after `afterSeq`, then follows the run live.
+async function pipeRunToResponse(
+    manager: RunManager,
+    request: FastifyRequest,
+    reply: FastifyReply,
+    runId: string,
+    afterSeq: number,
+): Promise<void> {
+    let closed = false;
+    let detach: (() => void) | null = null;
+
+    // A comment line keeps proxies from closing a quiet connection.
+    const heartbeat = setInterval(() => {
+        if (!closed && !reply.raw.writableEnded) {
+            reply.raw.write(": keep-alive\n\n");
+        }
+    }, 15_000);
+
+    const finish = (): void => {
+        clearInterval(heartbeat);
+
+        if (!reply.raw.writableEnded) {
+            reply.raw.end();
+        }
+    };
+
+    reply.raw.on("close", () => {
+        closed = true;
+        clearInterval(heartbeat);
+        detach?.();
+    });
+
+    try {
+        const handle = await manager.attach(runId, afterSeq, {
+            send: (item) => {
+                if (!closed && !reply.raw.writableEnded) {
+                    reply.raw.write(formatSse(item.event, item.seq));
+                }
+            },
+            end: finish,
+        });
+
+        detach = handle.detach;
+
+        // The client left while we were replaying.
+        if (closed) {
+            detach();
+        }
+    } catch (error) {
+        request.log.error({ err: error, runId }, "Failed to stream run events");
+        finish();
+    }
 }
 
 export async function registerAgentRoutes(
     app: FastifyInstance,
     repositories: Repositories,
-    provider: LLMProvider | null,
-    memoryIngestion: MemoryIngestionService | null = null,
-    retrievers: AgentRetrievers = {},
+    runManager: RunManager | null,
 ): Promise<void> {
-    // Validates the request, then creates the user message and the run.
-    // Sends the error response itself and returns null when something is wrong.
-    async function prepareRun(
+    const manager = runManager;
+
+    // Returns the user id, or sends a 401 and returns null.
+    async function authenticate(
         request: FastifyRequest,
         reply: FastifyReply,
-    ): Promise<PreparedRun | null> {
+    ): Promise<string | null> {
         const userId = request.headers["x-user-id"];
 
-        if (typeof userId !== "string" || !z.string().uuid().safeParse(userId).success) {
+        if (
+            typeof userId !== "string" ||
+            !z.string().uuid().safeParse(userId).success
+        ) {
             await reply.code(401).send({
                 error: "A valid x-user-id header is required",
             });
@@ -74,7 +138,19 @@ export async function registerAgentRoutes(
             return null;
         }
 
-        const params = paramsSchema.safeParse(request.params);
+        return userId;
+    }
+
+    // Validates the request, then creates the user message and the run.
+    // Sends the error response itself and returns null when something is wrong.
+    async function prepareRun(
+        request: FastifyRequest,
+        reply: FastifyReply,
+    ): Promise<RunStartInput | null> {
+        const userId = await authenticate(request, reply);
+        if (!userId) return null;
+
+        const params = conversationParamsSchema.safeParse(request.params);
 
         if (!params.success) {
             await reply.code(400).send({ error: "Invalid conversation ID" });
@@ -91,14 +167,8 @@ export async function registerAgentRoutes(
             return null;
         }
 
-        if (!provider) {
-            await reply.code(503).send({
-                error: "LLM provider is not configured",
-            });
-            return null;
-        }
-
         const conversationId = params.data.id;
+
         const conversation = await repositories.conversations.findById(
             conversationId,
             userId,
@@ -119,167 +189,139 @@ export async function registerAgentRoutes(
         );
 
         const run = await repositories.agentRuns.create({ conversationId });
+
         return {
-            provider,
             userId,
             conversationId,
+            runId: run.id,
             userMessageId: userMessage.id,
             userMessageContent: userMessage.content,
-            runId: run.id,
         };
     }
 
-    // Runs the graph, then starts memory extraction in the background.
-    async function executeRun(
-        prepared: PreparedRun,
-        request: FastifyRequest,
-        onEvent?: (event: AgentStreamEvent) => void,
-    ) {
-        const graph = createAgentGraph({
-            provider: prepared.provider,
-            messages: repositories.messages,
-            agentRuns: repositories.agentRuns,
-            toolRegistry: createDefaultToolRegistry(),
-            toolPolicy: DEFAULT_TOOL_POLICY,
-            ...retrievers,
-            onEvent,
-            logger: {
-                warn: (message, meta) => request.log.warn({ meta }, message),
-            },
-        });
-
-        const result = await graph.invoke({
-            userId: prepared.userId,
-            conversationId: prepared.conversationId,
-            runId: prepared.runId,
-        });
-
-        if (memoryIngestion) {
-            void memoryIngestion
-                .ingest(prepared.userId, [
-                    {
-                        id: prepared.userMessageId,
-                        role: "user",
-                        content: prepared.userMessageContent,
-                    },
-                ])
-                .catch((err) =>
-                    request.log.error(
-                        { err, runId: prepared.runId },
-                        "Memory ingestion failed",
-                    ),
-                );
-        }
-        return result;
-    }
-
-    async function markRunFailed(
-        prepared: PreparedRun,
-        error: unknown,
-        request: FastifyRequest,
-    ): Promise<void> {
-        request.log.error(
-            { err: error, runId: prepared.runId },
-            "Agent execution failed",
-        );
-        try {
-            await repositories.agentRuns.fail(
-                prepared.runId,
-                error instanceof Error
-                    ? error.message
-                    : "Unknown agent execution error",
-            );
-        } catch (persistenceError) {
-            request.log.error(
-                { err: persistenceError, runId: prepared.runId },
-                "Failed to mark agent run as failed",
-            );
-        }
-    }
-
-    // ---------- Normal endpoint: one JSON response at the end ----------
+    // ---------- Normal endpoint: one JSON response when the run ends ----------
     app.post("/api/conversations/:id/agent-runs", async (request, reply) => {
+        if (!manager) {
+            return reply.code(503).send({
+                error: "LLM provider is not configured",
+            });
+        }
+
         const prepared = await prepareRun(request, reply);
         if (!prepared) return reply;
-        try {
-            const result = await executeRun(prepared, request);
+
+        const outcome = await manager.start(prepared).completion;
+
+        if (outcome.status === "completed") {
             return reply.code(200).send({
                 data: {
                     runId: prepared.runId,
                     conversationId: prepared.conversationId,
                     userMessageId: prepared.userMessageId,
-                    assistantResponse: result.assistantResponse,
+                    assistantResponse: outcome.assistantResponse,
                     status: "completed",
-                    iterationCount: result.iterationCount,
-                    toolCallCount: result.toolCallCount,
+                    iterationCount: outcome.iterationCount,
+                    toolCallCount: outcome.toolCallCount,
                 },
             });
-        } catch (error) {
-            await markRunFailed(prepared, error, request);
+        }
 
-            return reply.code(502).send({
-                error: "Agent execution failed",
+        if (outcome.status === "cancelled") {
+            return reply.code(409).send({
+                error: "Run was cancelled",
                 runId: prepared.runId,
             });
         }
+
+        return reply.code(502).send({
+            error: "Agent execution failed",
+            runId: prepared.runId,
+        });
     });
 
-    // ---------- Streaming endpoint: Server-Sent Events ----------
+    // ---------- Streaming endpoint: starts a run and streams its events ----------
     app.post(
         "/api/conversations/:id/agent-runs/stream",
         async (request, reply) => {
+            if (!manager) {
+                return reply.code(503).send({
+                    error: "LLM provider is not configured",
+                });
+            }
+
             const prepared = await prepareRun(request, reply);
             if (!prepared) return reply;
 
-            let clientClosed = false;
-            reply.raw.on("close", () => {
-                clientClosed = true;
-            });
-// We write the response ourselves, so copy over the headers the cors
-// plugin already set on the reply, then add the SSE headers.
-            reply.hijack();
+            // The run continues even if this connection drops.
+            manager.start(prepared);
 
-            for (const [name, value] of Object.entries(reply.getHeaders())) {
-                if (value !== undefined) {
-                    reply.raw.setHeader(name, value as string | number | string[]);
-                }
-            }
+            openEventStream(reply);
+            await pipeRunToResponse(manager, request, reply, prepared.runId, 0);
 
-            reply.raw.setHeader("Content-Type", "text/event-stream");
-            reply.raw.setHeader("Cache-Control", "no-cache, no-transform");
-            reply.raw.setHeader("Connection", "keep-alive");
-            reply.raw.setHeader("X-Accel-Buffering", "no");
-
-            reply.raw.writeHead(200);
-            reply.raw.flushHeaders();
-            const send = (event: AgentStreamEvent): void => {
-                if (clientClosed || reply.raw.writableEnded) return;
-                reply.raw.write(formatSse(event));
-            };
-
-            try {
-                const result = await executeRun(prepared, request, send);
-
-                send({
-                    type: "done",
-                    runId: prepared.runId,
-                    assistantResponse: result.assistantResponse,
-                    iterationCount: result.iterationCount,
-                    toolCallCount: result.toolCallCount,
-                });
-            } catch (error) {
-                await markRunFailed(prepared, error, request);
-
-                send({
-                    type: "error",
-                    message: "Agent execution failed",
-                    runId: prepared.runId,
-                });
-            } finally {
-                if (!reply.raw.writableEnded) {
-                    reply.raw.end();
-                }
-            }
+            return reply;
         },
     );
+
+    // ---------- Reconnect: replay missed events, then follow the run ----------
+    app.get("/api/agent-runs/:runId/events", async (request, reply) => {
+        if (!manager) {
+            return reply.code(503).send({
+                error: "LLM provider is not configured",
+            });
+        }
+
+        const userId = await authenticate(request, reply);
+        if (!userId) return reply;
+
+        const params = runParamsSchema.safeParse(request.params);
+
+        if (!params.success) {
+            return reply.code(400).send({ error: "Invalid run ID" });
+        }
+
+        if (!(await manager.userOwnsRun(params.data.runId, userId))) {
+            return reply.code(404).send({ error: "Run not found" });
+        }
+
+        openEventStream(reply);
+        await pipeRunToResponse(
+            manager,
+            request,
+            reply,
+            params.data.runId,
+            readLastEventId(request),
+        );
+
+        return reply;
+    });
+
+    // ---------- Cancel a running run ----------
+    app.post("/api/agent-runs/:runId/cancel", async (request, reply) => {
+        if (!manager) {
+            return reply.code(503).send({
+                error: "LLM provider is not configured",
+            });
+        }
+
+        const userId = await authenticate(request, reply);
+        if (!userId) return reply;
+
+        const params = runParamsSchema.safeParse(request.params);
+
+        if (!params.success) {
+            return reply.code(400).send({ error: "Invalid run ID" });
+        }
+
+        if (!(await manager.userOwnsRun(params.data.runId, userId))) {
+            return reply.code(404).send({ error: "Run not found" });
+        }
+
+        if (!manager.cancel(params.data.runId, userId)) {
+            return reply.code(409).send({ error: "Run is not active" });
+        }
+
+        return reply.code(202).send({
+            data: { runId: params.data.runId, status: "cancelling" },
+        });
+    });
 }

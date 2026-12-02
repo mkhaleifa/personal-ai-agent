@@ -1,10 +1,8 @@
 # Personal AI Agent
-
 A Personal AI Agent is an intelligent assistant that can
 remember information about its user.
 
 ## Architecture
-
 The application uses:
 
 - TypeScript

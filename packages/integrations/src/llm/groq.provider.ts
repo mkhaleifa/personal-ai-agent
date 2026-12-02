@@ -1,6 +1,11 @@
 import Groq from "groq-sdk";
 
-import type {LLMMessage, LLMGenerationOptions, LLMProvider, LLMResponse,} from "@personal-agent/core";
+import type {
+    LLMMessage,
+    LLMGenerationOptions,
+    LLMProvider,
+    LLMResponse,
+} from "@personal-agent/core";
 
 export interface GroqProviderOptions {
     apiKey: string;
@@ -80,23 +85,26 @@ export class GroqProvider implements LLMProvider {
         });
 
         const completion =
-            await this.client.chat.completions.create({
-                model: this.model,
-                messages: groqMessages,
+            await this.client.chat.completions.create(
+                {
+                    model: this.model,
+                    messages: groqMessages,
 
-                temperature: options.temperature ?? 0.2,
+                    temperature: options.temperature ?? 0.2,
 
-                max_completion_tokens:
-                    options.maxCompletionTokens ?? 1024,
+                    max_completion_tokens:
+                        options.maxCompletionTokens ?? 1024,
 
-                ...(options.tools?.length
-                    ? {
-                        tools: options.tools,
-                        tool_choice: "auto" as const,
-                        parallel_tool_calls: false,
-                    }
-                    : {}),
-            });
+                    ...(options.tools?.length
+                        ? {
+                            tools: options.tools,
+                            tool_choice: "auto" as const,
+                            parallel_tool_calls: false,
+                        }
+                        : {}),
+                },
+                options.signal ? { signal: options.signal } : undefined,
+            );
 
         const choice = completion.choices[0];
 

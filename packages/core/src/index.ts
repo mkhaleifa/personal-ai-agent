@@ -135,6 +135,16 @@ export interface AgentRunRepository {
         id: AgentRunId,
         error: string
     ): Promise<AgentRun | null>;
+
+    findByIdForUser(
+        id: AgentRunId,
+        userId: UserId,
+    ): Promise<AgentRun | null>;
+
+    cancel(
+        id: AgentRunId,
+        reason: string,
+    ): Promise<AgentRun | null>;
 }
 
 export * from "./llm.js";
@@ -143,3 +153,5 @@ export * from "./embedding.js";
 export * from "./document.js";
 export * from "./rag.js";
 export * from "./events.js";
+export * from "./run-cancelled.js";
+export * from  "./observability.js"

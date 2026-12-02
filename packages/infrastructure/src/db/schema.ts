@@ -11,33 +11,18 @@ import {
     real,
     uniqueIndex,
     customType ,
+    serial ,
 } from "drizzle-orm/pg-core";
 
-export const messageRoleEnum = pgEnum("message_role", [
-    "system",
-    "user",
-    "assistant",
-    "tool",
-]);
+import type { AgentStreamEvent } from "@personal-agent/core";
 
-export const agentRunStatusEnum = pgEnum("agent_run_status", [
-    "pending",
-    "running",
-    "waiting_for_approval",
-    "completed",
-    "failed",
-    "cancelled",
-]);
+export const messageRoleEnum = pgEnum("message_role", ["system", "user", "assistant", "tool",]);
 
-export const documentSourceTypeEnum = pgEnum(
-    "document_source_type",
-    ["pdf", "txt", "markdown"],
-);
+export const agentRunStatusEnum = pgEnum("agent_run_status", ["pending", "running", "waiting_for_approval", "completed", "failed", "cancelled",]);
 
-export const documentStatusEnum = pgEnum(
-    "document_status",
-    ["processing", "ready", "failed"],
-);
+export const documentSourceTypeEnum = pgEnum("document_source_type", ["pdf", "txt", "markdown"],);
+
+export const documentStatusEnum = pgEnum("document_status", ["processing", "ready", "failed"],);
 
 export const vector384 = customType<{
     data: number[];
@@ -196,9 +181,37 @@ export const agentRuns = pgTable(
     ],
 );
 
+// agent run events
+export const agentRunEvents = pgTable(
+    "agent_run_events",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+
+        runId: uuid("run_id")
+            .notNull()
+            .references(() => agentRuns.id, {
+                onDelete: "cascade",
+            }),
+
+        seq: integer("seq").notNull(),
+
+        type: text("type").notNull(),
+
+        payload: jsonb("payload").notNull(),
+
+        createdAt: timestamp("created_at", { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        uniqueIndex("agent_run_events_run_seq_idx").on(
+            table.runId,
+            table.seq,
+        ),
+    ],
+);
 
 // Memory
-
 export const memoryKindEnum = pgEnum("memory_kind", [
     "semantic",
     "episodic",

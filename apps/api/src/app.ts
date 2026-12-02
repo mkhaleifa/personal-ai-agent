@@ -1,41 +1,59 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
-import { registerAgentRoutes, type AgentRetrievers } from "./routes/agent.js";
-import type { createRepositories } from "@personal-agent/infrastructure";
 
+import type { createRepositories } from "@personal-agent/infrastructure";
+import type { LLMProvider } from "@personal-agent/core";
+
+import {
+    createMetrics,
+    type AgentMetrics,
+} from "@personal-agent/observability";
+
+import { registerAgentRoutes } from "./routes/agent.js";
 import { registerUserRoutes } from "./routes/users.js";
 import { registerConversationRoutes } from "./routes/conversations.js";
-import type { LLMProvider } from "@personal-agent/core";
-import type { MemoryIngestionService } from "@personal-agent/memory";
 import { registerAIRoutes } from "./routes/ai.js";
+import { registerObservabilityRoutes } from "./routes/observability.js";
+
+import type { RunManager } from "./services/run-manager.js";
 
 type Repositories = ReturnType<typeof createRepositories>;
 
 export async function createApp(
     repositories: Repositories,
     llmProvider: LLMProvider | null = null,
-    memoryIngestion: MemoryIngestionService | null = null,
-    retrievers: AgentRetrievers = {},
+    runManager: RunManager | null = null,
+    metrics: AgentMetrics = createMetrics(),
 ) {
     const app = Fastify({
         logger: true,
     });
 
+    // --------------------------------------------------
+    // 1. CORS
+    // --------------------------------------------------
+
     await app.register(cors, {
         origin: true,
-        allowedHeaders: ["content-type", "x-user-id"],
-        methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+
+        allowedHeaders: [
+            "content-type",
+            "x-user-id",
+            "last-event-id",
+        ],
+
+        methods: [
+            "GET",
+            "POST",
+            "PATCH",
+            "DELETE",
+            "OPTIONS",
+        ],
     });
 
-    await registerAIRoutes(app, repositories, llmProvider);
-
-    await registerAgentRoutes(
-        app,
-        repositories,
-        llmProvider,
-        memoryIngestion,
-        retrievers,
-    );
+    // --------------------------------------------------
+    // 2. Health check
+    // --------------------------------------------------
 
     app.get("/health", async () => {
         return {
@@ -45,19 +63,69 @@ export async function createApp(
         };
     });
 
-    await registerUserRoutes(app, repositories);
+    // --------------------------------------------------
+    // 3. User routes
+    // --------------------------------------------------
 
-    await registerConversationRoutes(app, repositories);
+    await registerUserRoutes(
+        app,
+        repositories,
+    );
+
+    // --------------------------------------------------
+    // 4. Conversation routes
+    // --------------------------------------------------
+
+    await registerConversationRoutes(
+        app,
+        repositories,
+    );
+
+    // --------------------------------------------------
+    // 5. AI routes
+    // --------------------------------------------------
+
+    await registerAIRoutes(
+        app,
+        repositories,
+        llmProvider,
+    );
+
+    // --------------------------------------------------
+    // 6. Agent routes
+    // --------------------------------------------------
+
+    await registerAgentRoutes(
+        app,
+        repositories,
+        runManager,
+    );
+
+    // --------------------------------------------------
+    // 7. Observability routes
+    // --------------------------------------------------
+
+    await registerObservabilityRoutes(
+        app,
+        metrics.registry,
+    );
+
+    // --------------------------------------------------
+    // 8. Global error handler
+    // --------------------------------------------------
 
     app.setErrorHandler((error, request, reply) => {
         request.log.error(error);
 
-        const databaseError = error as { code?: string };
+        const databaseError = error as {
+            code?: string;
+        };
 
         if (databaseError.code === "23505") {
             return reply.code(409).send({
                 error: "CONFLICT",
-                message: "A resource with the same unique value already exists",
+                message:
+                    "A resource with the same unique value already exists",
             });
         }
 
