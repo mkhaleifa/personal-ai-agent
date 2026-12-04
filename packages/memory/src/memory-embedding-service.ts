@@ -17,53 +17,57 @@ export class MemoryEmbeddingService {
         MemoryEmbeddingServiceDependencies,
     ) {}
 
-    async embedMemory(
+    async refreshMemoryEmbedding(
         memoryId: string,
         userId: string,
     ): Promise<{ memoryId: string; created: boolean }> {
+        const { embeddings, provider } = this.dependencies;
 
+        // Remove the old vector for the active embedding model.
+        await embeddings.deleteByMemoryId(
+            memoryId,
+            provider.model,
+        );
+
+        // Generate and save an embedding from the updated content.
+        return this.embedMemory(memoryId, userId);
+    }
+
+    async embedMemory(memoryId: string, userId: string,): Promise<{ memoryId: string; created: boolean }> {
         const { memories, embeddings, provider,} = this.dependencies;
         const memory = await memories.findById(
             memoryId,
             userId,
         );
-
         if (!memory) {
             throw new Error("Memory not found");
         }
-
         const existing = await embeddings.findByMemoryId(
             memoryId,
             provider.model,
         );
-
         if (existing) {
             return {
                 memoryId,
                 created: false,
             };
         }
-
         const vector = await provider.embed(memory.content);
-
         if (vector.length !== provider.dimensions) {
             throw new Error(
                 `Expected ${provider.dimensions} dimensions, ` +
                 `received ${vector.length}`,
             );
         }
-
         if (!vector.every(Number.isFinite)) {
             throw new Error("Embedding contains invalid numbers");
         }
-
         await embeddings.upsert({
             memoryId,
             model: provider.model,
             dimensions: provider.dimensions,
             embedding: vector,
         });
-
         return {
             memoryId,
             created: true,
