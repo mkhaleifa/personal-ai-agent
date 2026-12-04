@@ -22,9 +22,7 @@ export interface LLMToolDefinition {
 export interface LLMMessage {
     role: LLMRole;
     content: string | null;
-
     toolCalls?: LLMToolCall[];
-
     toolCallId?: string;
     name?: string;
 }
@@ -34,6 +32,7 @@ export interface LLMGenerationOptions {
     maxCompletionTokens?: number;
     tools?: LLMToolDefinition[];
 
+    onToken?: (text: string) => void;
     /** Aborts the request when the run is cancelled. */
     signal?: AbortSignal;
 }

@@ -92,6 +92,11 @@ async function pipeRunToResponse(
                     reply.raw.write(formatSse(item.event, item.seq));
                 }
             },
+            sendTransient: (event) => {
+                if (!closed && !reply.raw.writableEnded) {
+                    reply.raw.write(formatSse(event));
+                }
+            },
             end: finish,
         });
 

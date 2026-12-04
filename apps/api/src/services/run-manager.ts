@@ -69,11 +69,13 @@ export interface RunHandle {
 
 export interface RunStreamSink {
     send(item: StoredRunEvent): void;
+    sendTransient(event: AgentStreamEvent): void;
     end(): void;
 }
 
 interface RunSubscriber {
     onEvent(item: StoredRunEvent): void;
+    onTransient(event: AgentStreamEvent): void;
     onEnd(): void;
 }
 
@@ -184,6 +186,13 @@ export class RunManager {
                 }
             },
 
+            onTransient: (event) => {
+                // Live-only. A client that joins late gets the full text in "done".
+                if (live && !ended) {
+                    sink.sendTransient(event);
+                }
+            },
+
             onEnd: () => {
                 runEnded = true;
 
@@ -258,6 +267,19 @@ export class RunManager {
         run: ActiveRun,
         event: AgentStreamEvent,
     ): void {
+
+        if (event.type === "token") {
+            for (const subscriber of [...run.subscribers]) {
+                try {
+                    subscriber.onTransient(event);
+                } catch (error) {
+                    console.warn({ err: error }, "Run token subscriber failed");
+                }
+            }
+
+            return;
+        }
+
         const item: StoredRunEvent = {
             seq: run.nextSeq++,
             event,
