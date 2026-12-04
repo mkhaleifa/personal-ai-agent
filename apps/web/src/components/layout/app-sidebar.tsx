@@ -1,127 +1,454 @@
+
 "use client";
 
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import {
-    MessageSquare, Brain, Database, Settings, Bot,
+    Bot,
+    MessageSquare,
+    Brain,
+    Database,
+    Settings,
+    Plus,
+    Search,
+    Trash2,
+    LoaderCircle,
+    PanelLeftClose,
 } from "lucide-react";
 
-import type { LucideIcon } from "lucide-react";
+import {
+    useConversations,
+    useCreateConversation,
+    useDeleteConversation,
+} from "@/hooks/use-conversations";
 
-interface NavigationItem {
-    label: string;
-    href: string;
-    icon: LucideIcon;
+import type { Conversation } from "@/types/conversation";
+
+interface AppSidebarProps {
+    onNavigate?: () => void;
+    onClose?: () => void;
 }
 
-const navigationItems: NavigationItem[] = [
-    {
-        label: "Chat",
-        href: "/chat",
-        icon: MessageSquare,
-    },
-    {
-        label: "Memories",
-        href: "/memories",
-        icon: Brain,
-    },
-    {
-        label: "Knowledge",
-        href: "/knowledge",
-        icon: Database,
-    },
-    {
-        label: "Settings",
-        href: "/settings",
-        icon: Settings,
-    },
-];
+function getConversationGroup(dateValue: string): string {
+    const date = new Date(dateValue);
 
-export function AppSidebar() {
+    if (Number.isNaN(date.getTime())) {
+        return "Earlier";
+    }
+
+    const now = new Date();
+
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+
+    const dateStart = new Date(date);
+    dateStart.setHours(0, 0, 0, 0);
+
+    const difference =
+        todayStart.getTime() - dateStart.getTime();
+
+    const days = Math.floor(
+        difference / (1000 * 60 * 60 * 24),
+    );
+
+    if (days === 0) return "Today";
+
+    if (days > 0 && days <= 7) {
+        return "Previous 7 days";
+    }
+
+    return "Earlier";
+}
+
+function ConversationItem({
+                              conversation,
+                              active,
+                              onSelect,
+                              onDelete,
+                              deleting,
+                          }: {
+    conversation: Conversation;
+    active: boolean;
+    onSelect: () => void;
+    onDelete: () => void;
+    deleting: boolean;
+}) {
+    return (
+        <div
+            className={`group flex items-center gap-1 rounded-md px-2 py-1 transition-colors ${
+                active
+                    ? "bg-stone-100 text-stone-950"
+                    : "text-stone-600 hover:bg-stone-100 hover:text-stone-950"
+            }`}
+        >
+            <Link
+                href={`/chat/${conversation.id}`}
+                onClick={onSelect}
+                className="flex min-w-0 flex-1 items-center gap-2 py-1.5"
+            >
+                <MessageSquare
+                    size={15}
+                    className="shrink-0 text-stone-500"
+                />
+
+                <span className="truncate text-sm">
+                    {conversation.title || "New conversation"}
+                </span>
+            </Link>
+
+            <button
+                type="button"
+                onClick={onDelete}
+                disabled={deleting}
+                aria-label={`Delete ${conversation.title}`}
+                title="Delete conversation"
+                className="
+                    flex h-7 w-7 shrink-0 items-center justify-center
+                    rounded-md text-stone-400 opacity-0
+                    transition hover:bg-stone-200 hover:text-red-700
+                    focus:opacity-100 focus:outline-none
+                    group-hover:opacity-100
+                    disabled:cursor-not-allowed
+                "
+            >
+                {deleting ? (
+                    <LoaderCircle size={14} className="animate-spin" />
+                ) : (
+                    <Trash2 size={14} />
+                )}
+            </button>
+        </div>
+    );
+}
+
+export function AppSidebar({
+                               onNavigate,
+                               onClose,
+                           }: AppSidebarProps) {
     const pathname = usePathname();
+    const router = useRouter();
+
+    const [search, setSearch] = useState("");
+
+    const {
+        data: conversations = [],
+        isLoading,
+        isError,
+        refetch,
+    } = useConversations();
+
+    const createMutation = useCreateConversation();
+    const deleteMutation = useDeleteConversation();
+
+    const activeConversationId = pathname.startsWith("/chat/")
+        ? pathname.split("/")[2]
+        : null;
+
+    const filteredConversations = useMemo(() => {
+        return conversations.filter((conversation) =>
+            (conversation.title || "New conversation")
+                .toLowerCase()
+                .includes(search.toLowerCase()),
+        );
+    }, [conversations, search]);
+
+    const groups = useMemo(() => {
+        const result: Record<string, Conversation[]> = {
+            Today: [],
+            "Previous 7 days": [],
+            Earlier: [],
+        };
+
+        for (const conversation of filteredConversations) {
+            const group = getConversationGroup(
+                conversation.updatedAt || conversation.createdAt,
+            );
+
+            result[group].push(conversation);
+        }
+
+        return result;
+    }, [filteredConversations]);
+
+    async function handleNewConversation() {
+        try {
+            const conversation = await createMutation.mutateAsync({});
+
+            router.push(`/chat/${conversation.id}`);
+
+            onNavigate?.();
+        } catch (error) {
+            console.error("Failed to create conversation:", error);
+        }
+    }
+
+    async function handleDeleteConversation(
+        conversation: Conversation,
+    ) {
+        const confirmed = window.confirm(
+            `Delete "${conversation.title || "New conversation"}"? This action cannot be undone.`,
+        );
+
+        if (!confirmed) return;
+
+        try {
+            await deleteMutation.mutateAsync(conversation.id);
+
+            if (activeConversationId === conversation.id) {
+                router.push("/chat");
+            }
+        } catch (error) {
+            console.error("Failed to delete conversation:", error);
+        }
+    }
+
+    // Sidebar navigation
+    const navigation = [
+        {
+            label: "Memories",
+            href: "/memories",
+            icon: Brain,
+        },
+        {
+            label: "Knowledge",
+            href: "/knowledge",
+            icon: Database,
+        },
+    ];
 
     return (
-        <aside className="flex w-64 shrink-0 flex-col border-r border-gray-200 bg-white">
-
-            {/* Brand */}
-            <div className="flex h-16 items-center gap-3 border-b border-gray-200 px-5">
-
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white">
-                    <Bot size={21} />
-                </div>
-
-                <div>
-                    <h1 className="text-sm font-bold text-gray-900">
-                        Personal AI Agent
-                    </h1>
-
-                    <p className="text-xs text-gray-500">
-                        Your intelligent workspace
-                    </p>
-                </div>
-
-            </div>
-
-            {/* Navigation */}
-            <nav className="flex-1 space-y-1 px-3 py-5">
-
-                <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
-                    Workspace
-                </p>
-
-                {navigationItems.map((item) => {
-                    const Icon = item.icon;
-
-                    const isActive = pathname === item.href ||
-                        pathname.startsWith(`${item.href}/`);
-
-                    return (
-                        <Link
-                            key={item.href}
-                            href={item.href}
-                            className={`
-                flex items-center gap-3 rounded-lg px-3 py-2.5
-                text-sm font-medium transition-colors
-                ${
-                                isActive
-                                    ? "bg-blue-50 text-blue-700"
-                                    : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
-                            }
-              `}
-                        >
-                            <Icon size={19} />
-
-                            {item.label}
-                        </Link>
-                    );
-                })}
-
-            </nav>
-
-            {/* Footer */}
-            <div className="border-t border-gray-200 p-4">
-
-                <div className="flex items-center gap-3 rounded-lg bg-gray-50 p-3">
-
-                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-sm font-semibold text-blue-700">
-                        AI
+        <aside className="
+            flex h-full w-64 shrink-0 flex-col
+            border-r border-stone-200 bg-white
+        ">
+            {/* Application identity */}
+            <div className="flex h-16 items-center justify-between border-b border-stone-200 px-4">
+                <Link
+                    href="/chat"
+                    onClick={onNavigate}
+                    className="flex min-w-0 items-center gap-2.5"
+                >
+                    <div className="
+                        flex h-8 w-8 items-center justify-center
+                        rounded-lg bg-stone-900 text-white
+                    ">
+                        <Bot size={18} />
                     </div>
 
                     <div className="min-w-0">
-                        <p className="text-sm font-medium text-gray-900">
-                            Personal Workspace
+                        <p className="truncate text-sm font-semibold text-stone-900">
+                            Personal Agent
                         </p>
 
-                        <p className="text-xs text-gray-500">
-                            Development
+                        <p className="text-xs text-stone-500">
+                            Your workspace
                         </p>
                     </div>
+                </Link>
 
-                </div>
-
+                {onClose && (
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close sidebar"
+                        className="rounded-md p-2 text-stone-500 hover:bg-stone-100 md:hidden"
+                    >
+                        <PanelLeftClose size={18} />
+                    </button>
+                )}
             </div>
 
+            {/* New conversation */}
+            <div className="p-3">
+                <button
+                    type="button"
+                    onClick={handleNewConversation}
+                    disabled={createMutation.isPending}
+                    className="
+                        flex w-full items-center justify-center gap-2
+                        rounded-lg bg-stone-900 px-3 py-2.5
+                        text-sm font-medium text-white
+                        transition hover:bg-stone-700
+                        disabled:cursor-not-allowed disabled:opacity-60
+                    "
+                >
+                    {createMutation.isPending ? (
+                        <LoaderCircle size={16} className="animate-spin" />
+                    ) : (
+                        <Plus size={17} />
+                    )}
+
+                    New conversation
+                </button>
+
+                {createMutation.isError && (
+                    <p className="mt-2 text-xs text-red-600">
+                        Could not create conversation. Please try again.
+                    </p>
+                )}
+            </div>
+
+            {/* Conversation search */}
+            <div className="px-3 pb-3">
+                <div className="
+                    flex items-center gap-2 rounded-lg
+                    border border-stone-200 bg-stone-50 px-3
+                ">
+                    <Search size={15} className="text-stone-400" />
+
+                    <input
+                        type="search"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder="Search conversations"
+                        aria-label="Search conversations"
+                        className="
+                            h-9 min-w-0 flex-1 bg-transparent
+                            text-sm text-stone-900 outline-none
+                            placeholder:text-stone-400
+                        "
+                    />
+                </div>
+            </div>
+
+            {/* Conversation history */}
+            <div className="min-h-0 flex-1 overflow-y-auto px-3">
+                <p className="
+                    mb-2 px-2 text-xs font-medium uppercase
+                    tracking-wider text-stone-400
+                ">
+                    Conversations
+                </p>
+
+                {isLoading && (
+                    <div className="space-y-3 px-2 py-3">
+                        <div className="h-3 w-3/4 animate-pulse rounded bg-stone-100" />
+                        <div className="h-3 w-1/2 animate-pulse rounded bg-stone-100" />
+                        <div className="h-3 w-2/3 animate-pulse rounded bg-stone-100" />
+                    </div>
+                )}
+
+                {isError && (
+                    <div className="px-2 py-3">
+                        <p className="text-xs text-red-600">
+                            Unable to load conversations.
+                        </p>
+
+                        <button
+                            type="button"
+                            onClick={() => refetch()}
+                            className="mt-2 text-xs font-medium text-stone-700 underline"
+                        >
+                            Try again
+                        </button>
+                    </div>
+                )}
+
+                {!isLoading &&
+                    !isError &&
+                    filteredConversations.length === 0 && (
+                        <p className="px-2 py-4 text-xs leading-5 text-stone-400">
+                            {search
+                                ? "No matching conversations."
+                                : "Your conversations will appear here."}
+                        </p>
+                    )}
+
+                {!isLoading &&
+                    !isError &&
+                    Object.entries(groups).map(([group, items]) => {
+                        if (items.length === 0) return null;
+
+                        return (
+                            <div key={group} className="mb-4">
+                                <p className="
+                                    mb-1 px-2 py-1 text-xs
+                                    font-medium text-stone-400
+                                ">
+                                    {group}
+                                </p>
+
+                                <div className="space-y-0.5">
+                                    {items.map((conversation) => (
+                                        <ConversationItem
+                                            key={conversation.id}
+                                            conversation={conversation}
+                                            active={
+                                                activeConversationId === conversation.id
+                                            }
+                                            deleting={
+                                                deleteMutation.isPending &&
+                                                deleteMutation.variables === conversation.id
+                                            }
+                                            onSelect={() => onNavigate?.()}
+                                            onDelete={() =>
+                                                handleDeleteConversation(conversation)
+                                            }
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                        );
+                    })}
+            </div>
+
+            {/* Bottom navigation */}
+            <div className="border-t border-stone-200 p-3">
+                <div className="space-y-1">
+                    {navigation.map((item) => {
+                        const Icon = item.icon;
+
+                        const active =
+                            pathname === item.href ||
+                            pathname.startsWith(`${item.href}/`);
+
+                        return (
+                            <Link
+                                key={item.href}
+                                href={item.href}
+                                onClick={onNavigate}
+                                className={`
+                                    flex items-center gap-3 rounded-md px-3 py-2
+                                    text-sm transition-colors
+                                    ${
+                                    active
+                                        ? "bg-stone-100 font-medium text-stone-900"
+                                        : "text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+                                }
+                                `}
+                            >
+                                <Icon size={17} />
+                                {item.label}
+                            </Link>
+                        );
+                    })}
+
+                    <Link
+                        href="/settings"
+                        onClick={onNavigate}
+                        className={`
+                            flex items-center gap-3 rounded-md px-3 py-2
+                            text-sm transition-colors
+                            ${
+                            pathname === "/settings"
+                                ? "bg-stone-100 font-medium text-stone-900"
+                                : "text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+                        }
+                        `}
+                    >
+                        <Settings size={17} />
+                        Settings
+                    </Link>
+                </div>
+
+                <div className="mt-3 border-t border-stone-100 pt-3">
+                    <p className="px-2 text-xs text-stone-400">
+                        Personal AI Agent · Development
+                    </p>
+                </div>
+            </div>
         </aside>
     );
 }

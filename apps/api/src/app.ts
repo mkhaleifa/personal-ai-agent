@@ -19,11 +19,15 @@ import type { RunManager } from "./services/run-manager.js";
 
 type Repositories = ReturnType<typeof createRepositories>;
 
+import { registerMemoryRoutes } from "./routes/memories.js";
+import type { MemoryEmbeddingService } from "@personal-agent/memory";
+
 export async function createApp(
     repositories: Repositories,
     llmProvider: LLMProvider | null = null,
     runManager: RunManager | null = null,
     metrics: AgentMetrics = createMetrics(),
+    memoryEmbeddingService: MemoryEmbeddingService | null = null,
 ) {
     const app = Fastify({
         logger: true,
@@ -79,6 +83,13 @@ export async function createApp(
     await registerConversationRoutes(
         app,
         repositories,
+    );
+
+
+    await registerMemoryRoutes(
+        app,
+        repositories,
+        memoryEmbeddingService,
     );
 
     // --------------------------------------------------

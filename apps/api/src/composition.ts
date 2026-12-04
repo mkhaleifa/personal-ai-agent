@@ -112,6 +112,14 @@ export async function buildApiApp(
         // One instance is shared by memory and document retrieval.
         const embeddingProvider = new LocalEmbeddingProvider();
 
+
+        const memoryEmbeddingService = new MemoryEmbeddingService({
+            memories: repositories.memories,
+            embeddings: repositories.memoryEmbeddings,
+            provider: embeddingProvider,
+        });
+
+
         // --------------------------------------------------
         // 3. LLM provider
         // --------------------------------------------------
@@ -130,21 +138,11 @@ export async function buildApiApp(
         // --------------------------------------------------
         // 4. Memory ingestion
         // --------------------------------------------------
-
         const memoryIngestion = llmProvider
             ? new MemoryIngestionService(
-                new MemoryExtractor(llmProvider, {
-                    logger: console,
-                }),
-
+                new MemoryExtractor(llmProvider, { logger: console }),
                 new MemoryService(repositories.memories),
-
-                new MemoryEmbeddingService({
-                    memories: repositories.memories,
-                    embeddings: repositories.memoryEmbeddings,
-                    provider: embeddingProvider,
-                }),
-
+                memoryEmbeddingService,
                 console,
             )
             : null;
@@ -215,6 +213,7 @@ export async function buildApiApp(
             llmProvider,
             runManager,
             metrics,
+            memoryEmbeddingService,
         );
 
         // --------------------------------------------------
