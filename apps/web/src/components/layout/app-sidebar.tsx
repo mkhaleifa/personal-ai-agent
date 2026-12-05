@@ -62,13 +62,7 @@ function getConversationGroup(dateValue: string): string {
     return "Earlier";
 }
 
-function ConversationItem({
-                              conversation,
-                              active,
-                              onSelect,
-                              onDelete,
-                              deleting,
-                          }: {
+function ConversationItem({conversation, active, onSelect, onDelete, deleting,}: {
     conversation: Conversation;
     active: boolean;
     onSelect: () => void;
@@ -123,10 +117,7 @@ function ConversationItem({
     );
 }
 
-export function AppSidebar({
-                               onNavigate,
-                               onClose,
-                           }: AppSidebarProps) {
+export function AppSidebar({onNavigate, onClose,}: AppSidebarProps) {
     const pathname = usePathname();
     const router = useRouter();
 

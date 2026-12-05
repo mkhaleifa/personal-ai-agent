@@ -1,5 +1,4 @@
-import { and, asc, eq, gte, sql } from "drizzle-orm";
-
+import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import type { AppDatabase } from "../db/client.js";
 
 import {
@@ -16,6 +15,7 @@ import type {
     CreateDocumentChunkInput,
     SaveDocumentChunkEmbeddingInput,
     DocumentStatus,
+    DocumentChunkRecord
 } from "@personal-agent/core";
 
 export class DrizzleDocumentRepository implements DocumentRepository {
@@ -166,6 +166,68 @@ export class DrizzleDocumentRepository implements DocumentRepository {
             filename: row.filename,
             similarity: Number(row.similarity),
         }));
+    }
+    async listByUser(userId: string) {
+        const rows = await this.db
+            .select({
+                document: documents,
+                chunkCount: sql<number>`count(${documentChunks.id})::int`,
+            })
+            .from(documents)
+            .leftJoin(
+                documentChunks,
+                eq(documentChunks.documentId, documents.id),
+            )
+            .where(eq(documents.userId, userId))
+            .groupBy(documents.id)
+            .orderBy(desc(documents.createdAt));
+
+        return rows.map((row) => ({
+            ...row.document,
+            chunkCount: Number(row.chunkCount),
+        }));
+    }
+
+    async findById(userId: string, documentId: string) {
+        const [document] = await this.db
+            .select()
+            .from(documents)
+            .where(
+                and(
+                    eq(documents.id, documentId),
+                    eq(documents.userId, userId),
+                ),
+            )
+            .limit(1);
+
+        return document ?? null;
+    }
+
+    async findChunks(userId: string, documentId: string) {
+        return this.db
+            .select()
+            .from(documentChunks)
+            .where(
+                and(
+                    eq(documentChunks.documentId, documentId),
+                    eq(documentChunks.userId, userId),
+                ),
+            )
+            .orderBy(asc(documentChunks.chunkIndex));
+    }
+
+    async deleteDocument(userId: string, documentId: string) {
+        const deleted = await this.db
+            .delete(documents)
+            .where(
+                and(
+                    eq(documents.id, documentId),
+                    eq(documents.userId, userId),
+                ),
+            )
+            .returning({ id: documents.id });
+
+        return deleted.length > 0;
     }
 
 }

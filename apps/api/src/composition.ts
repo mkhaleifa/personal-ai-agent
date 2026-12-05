@@ -25,6 +25,8 @@ import {
 
 import type { LLMProvider } from "@personal-agent/core";
 
+import { DocumentIngestionService } from "./services/document-ingestion.service.js";
+
 import { createApp } from "./app.js";
 import { DocumentRetrievalService } from "./services/document-retrieval.service.js";
 import { RunManager } from "./services/run-manager.js";
@@ -117,6 +119,12 @@ export async function buildApiApp(
             memories: repositories.memories,
             embeddings: repositories.memoryEmbeddings,
             provider: embeddingProvider,
+        });
+
+
+        const documentIngestion = new DocumentIngestionService({
+            documents: repositories.documents,
+            embeddingProvider,
         });
 
 
@@ -214,6 +222,7 @@ export async function buildApiApp(
             runManager,
             metrics,
             memoryEmbeddingService,
+            documentIngestion
         );
 
         // --------------------------------------------------

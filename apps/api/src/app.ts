@@ -1,5 +1,10 @@
+
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
+
+import { registerDocumentRoutes } from "./routes/documents.js";
+import type { DocumentIngestionService } from "./services/document-ingestion.service.js";
 
 import type { createRepositories } from "@personal-agent/infrastructure";
 import type { LLMProvider } from "@personal-agent/core";
@@ -17,10 +22,10 @@ import { registerObservabilityRoutes } from "./routes/observability.js";
 
 import type { RunManager } from "./services/run-manager.js";
 
-type Repositories = ReturnType<typeof createRepositories>;
-
 import { registerMemoryRoutes } from "./routes/memories.js";
 import type { MemoryEmbeddingService } from "@personal-agent/memory";
+
+type Repositories = ReturnType<typeof createRepositories>;
 
 export async function createApp(
     repositories: Repositories,
@@ -28,6 +33,7 @@ export async function createApp(
     runManager: RunManager | null = null,
     metrics: AgentMetrics = createMetrics(),
     memoryEmbeddingService: MemoryEmbeddingService | null = null,
+    documentIngestionService: DocumentIngestionService | null = null,
 ) {
     const app = Fastify({
         logger: true,
@@ -38,13 +44,7 @@ export async function createApp(
     // --------------------------------------------------
 
     await app.register(cors, {
-        origin: true,
-
-        allowedHeaders: [
-            "content-type",
-            "x-user-id",
-            "last-event-id",
-        ],
+        origin: process.env.WEB_ORIGIN ?? true,
 
         methods: [
             "GET",
@@ -53,10 +53,27 @@ export async function createApp(
             "DELETE",
             "OPTIONS",
         ],
+
+        allowedHeaders: [
+            "content-type",
+            "x-user-id",
+            "last-event-id",
+        ],
     });
 
     // --------------------------------------------------
-    // 2. Health check
+    // 2. Multipart file uploads
+    // --------------------------------------------------
+
+    await app.register(multipart, {
+        limits: {
+            files: 1,
+            fileSize: 20 * 1024 * 1024,
+        },
+    });
+
+    // --------------------------------------------------
+    // 3. Health check
     // --------------------------------------------------
 
     app.get("/health", async () => {
@@ -68,7 +85,7 @@ export async function createApp(
     });
 
     // --------------------------------------------------
-    // 3. User routes
+    // 4. User routes
     // --------------------------------------------------
 
     await registerUserRoutes(
@@ -77,7 +94,7 @@ export async function createApp(
     );
 
     // --------------------------------------------------
-    // 4. Conversation routes
+    // 5. Conversation routes
     // --------------------------------------------------
 
     await registerConversationRoutes(
@@ -85,6 +102,9 @@ export async function createApp(
         repositories,
     );
 
+    // --------------------------------------------------
+    // 6. Memory routes
+    // --------------------------------------------------
 
     await registerMemoryRoutes(
         app,
@@ -93,7 +113,17 @@ export async function createApp(
     );
 
     // --------------------------------------------------
-    // 5. AI routes
+    // 7. Document routes
+    // --------------------------------------------------
+
+    await registerDocumentRoutes(
+        app,
+        repositories,
+        documentIngestionService,
+    );
+
+    // --------------------------------------------------
+    // 8. AI routes
     // --------------------------------------------------
 
     await registerAIRoutes(
@@ -103,7 +133,7 @@ export async function createApp(
     );
 
     // --------------------------------------------------
-    // 6. Agent routes
+    // 9. Agent routes
     // --------------------------------------------------
 
     await registerAgentRoutes(
@@ -113,7 +143,7 @@ export async function createApp(
     );
 
     // --------------------------------------------------
-    // 7. Observability routes
+    // 10. Observability routes
     // --------------------------------------------------
 
     await registerObservabilityRoutes(
@@ -122,7 +152,7 @@ export async function createApp(
     );
 
     // --------------------------------------------------
-    // 8. Global error handler
+    // 11. Global error handler
     // --------------------------------------------------
 
     app.setErrorHandler((error, request, reply) => {

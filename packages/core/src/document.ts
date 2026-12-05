@@ -5,6 +5,12 @@ export type DocumentSourceType = "pdf" | "txt" | "markdown";
 
 export type DocumentStatus = "processing" | "ready" | "failed";
 
+
+
+export interface DocumentListItem extends DocumentRecord {
+    chunkCount: number;
+}
+
 export interface DocumentRecord {
     id: string;
     userId: string;
@@ -78,6 +84,23 @@ export interface DocumentRepository {
     searchSimilar(
         input: SearchDocumentChunksInput,
     ): Promise<SimilarDocumentChunk[]>;
+
+    listByUser(userId: string): Promise<DocumentListItem[]>;
+
+    findById(
+        userId: string,
+        documentId: string,
+    ): Promise<DocumentRecord | null>;
+
+    findChunks(
+        userId: string,
+        documentId: string,
+    ): Promise<DocumentChunkRecord[]>;
+
+    deleteDocument(
+        userId: string,
+        documentId: string,
+    ): Promise<boolean>;
 }
 
 
@@ -93,11 +116,5 @@ export interface SimilarDocumentChunk {
     chunk: DocumentChunkRecord;
     filename: string;
     similarity: number;
-}
-
-export interface DocumentSearchRepository {
-    searchSimilar(
-        input: SearchDocumentChunksInput,
-    ): Promise<SimilarDocumentChunk[]>;
 }
 

@@ -26,10 +26,7 @@ export class DocumentIngestionService {
         if (!userId.trim()) {
             throw new Error("userId is required");
         }
-        const {
-            documents,
-            embeddingProvider,
-        } = this.dependencies;
+        const {documents, embeddingProvider,} = this.dependencies;
 
         const loaded = await loadDocumentFile(filePath);
         const existing = await documents.findByContentHash(
