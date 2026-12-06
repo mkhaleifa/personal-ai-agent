@@ -48,6 +48,8 @@ export const users = pgTable("users", {
 
     email: text("email").unique(),
 
+    passwordHash: text("password_hash"),
+
     createdAt: timestamp("created_at", {
         withTimezone: true,
         mode: "date",
@@ -62,6 +64,17 @@ export const users = pgTable("users", {
         .defaultNow()
         .notNull(),
 });
+
+export const authSessions = pgTable(
+    "auth_sessions",
+    {
+        tokenHash: text("token_hash").primaryKey(),
+        userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+        createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    },
+    (table) => [index("auth_sessions_user_id_idx").on(table.userId)],
+);
 
 export const conversations = pgTable(
     "conversations",
@@ -97,6 +110,16 @@ export const conversations = pgTable(
         index("conversations_updated_at_idx").on(table.updatedAt),
     ],
 );
+
+export const reminders = pgTable("reminders", {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    details: text("details"),
+    dueAt: timestamp("due_at", { withTimezone: true, mode: "date" }),
+    completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+}, (table) => [index("reminders_user_due_idx").on(table.userId, table.dueAt), index("reminders_user_completed_idx").on(table.userId, table.completedAt)]);
 
 export const messages = pgTable(
     "messages",
@@ -304,8 +327,8 @@ export const memoryEmbeddings = pgTable(
         id: uuid("id").defaultRandom().primaryKey(),
 
         memoryId: uuid("memory_id").notNull().references(() => memories.id, {
-                onDelete: "cascade",
-            }),
+            onDelete: "cascade",
+        }),
 
         model: text("model").notNull(),
 
@@ -345,8 +368,8 @@ export const documents = pgTable(
         id: uuid("id").defaultRandom().primaryKey(),
 
         userId: uuid("user_id").notNull().references(() => users.id, {
-                onDelete: "cascade",
-            }),
+            onDelete: "cascade",
+        }),
 
         filename: text("filename").notNull(),
 

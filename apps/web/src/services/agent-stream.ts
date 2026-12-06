@@ -6,7 +6,8 @@ const API_URL =
     process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
 export interface StreamEvent {
-    seq: number;
+    /** Token deltas are live-only SSE events and intentionally have no ID. */
+    seq: number | null;
     event: AgentStreamEvent;
 }
 
@@ -95,10 +96,6 @@ function parseSseFrame(
         return;
     }
 
-    if (!id || !/^\d+$/.test(id)) {
-        throw new Error("Received an SSE event without a valid sequence ID.");
-    }
-
     const parsed: unknown = JSON.parse(dataLines.join("\n"));
 
     if (
@@ -111,6 +108,14 @@ function parseSseFrame(
 
     const agentEvent = parsed as AgentStreamEvent;
 
+    if (id !== undefined && !/^\d+$/.test(id)) {
+        throw new Error("Received an SSE event with an invalid sequence ID.");
+    }
+
+    if (id === undefined && agentEvent.type !== "token") {
+        throw new Error("Received a non-token SSE event without a sequence ID.");
+    }
+
     if (eventName && eventName !== agentEvent.type) {
         throw new Error(
             `SSE event name "${eventName}" does not match its payload type "${agentEvent.type}".`
@@ -118,7 +123,7 @@ function parseSseFrame(
     }
 
     onEvent({
-        seq: Number(id),
+        seq: id === undefined ? null : Number(id),
         event: agentEvent,
     });
 }

@@ -34,7 +34,7 @@ export interface RunManagerLogger {
 }
 
 export interface RunManagerDependencies {
-    repositories: Pick<Repositories, "messages" | "agentRuns">;
+    repositories: Pick<Repositories, "messages" | "agentRuns" | "reminders">;
     runEvents: RunEventStore;
     provider: LLMProvider;
     memoryIngestion: MemoryIngestionService | null;
@@ -401,7 +401,7 @@ export class RunManager {
                 provider,
                 messages: repositories.messages,
                 agentRuns: repositories.agentRuns,
-                toolRegistry: createDefaultToolRegistry(),
+                toolRegistry: createDefaultToolRegistry({ documentRetriever: retrievers.documentRetriever, reminders: repositories.reminders }),
                 toolPolicy: DEFAULT_TOOL_POLICY,
                 ...retrievers,
 

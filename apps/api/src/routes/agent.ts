@@ -193,6 +193,15 @@ export async function registerAgentRoutes(
             userId,
         );
 
+        if (conversation.title === "New conversation") {
+            const title = body.data.message.replace(/\s+/g, " ").trim();
+            await repositories.conversations.updateTitle(
+                conversationId,
+                userId,
+                title.length > 72 ? `${title.slice(0, 69)}...` : title,
+            );
+        }
+
         const run = await repositories.agentRuns.create({ conversationId });
 
         return {
