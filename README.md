@@ -1,199 +1,76 @@
 # Personal AI Agent
 
-An AI assistant project built with **Next.js, Fastify, LangGraph, PostgreSQL, and pgvector**. It combines streamed conversations with user-scoped memory, document retrieval, and a small set of tools.
+A full-stack personal assistant built with **Next.js, Fastify, LangGraph, PostgreSQL, and pgvector**. It brings conversation history, personal memory, document knowledge, and practical tools into one workspace.
 
-> This repository is an actively developed portfolio project. It demonstrates an end-to-end agent architecture; production deployment still needs operational hardening and broader end-to-end evaluation.
+> A portfolio project demonstrating an end-to-end AI agent: from the chat interface and API to retrieval, tool execution, persistence, and streaming.
 
-See [the detailed Mermaid diagrams](docs/agent-diagrams.md) for the full agent workflow, memory and document retrieval, streaming, tool execution, and data relationships. The shorter [architecture overview](docs/architecture.md) is also available.
+**Architecture and workflow:** [Detailed Mermaid diagrams](docs/agent-diagrams.md) · [Architecture overview](docs/architecture.md)
 
-## What it does
+## Features
 
-- Stream assistant responses to the chat UI with Server-Sent Events (SSE).
-- Store conversations and messages in PostgreSQL.
-- Extract durable user memories from user messages and retrieve them for later questions.
-- Upload PDF, text, and Markdown knowledge documents, split them into chunks, embed them, and retrieve relevant passages.
-- Run tools through a validated registry and policy: calculator, current time, read-only Tavily web search, user-scoped document search, and persistent reminders.
-- Track runs and events, support cancellation and replay, and expose metrics.
+- **Streaming chat:** receive assistant tokens and tool activity through Server-Sent Events (SSE).
+- **Conversation management:** create, select, browse, and delete saved conversations.
+- **Personal memory:** extract durable facts, goals, and preferences from user messages, then retrieve relevant memories in later conversations.
+- **Document knowledge:** upload PDF, TXT, and Markdown files; extract text, split it into overlapping chunks, generate embeddings, and search relevant passages.
+- **Agent tools:** calculate values, check local time, search the public web, search uploaded files, and create/list/complete reminders.
+- **Persistent backend:** store users, conversations, memories, documents, run history, and reminders in PostgreSQL; use pgvector for semantic retrieval.
+- **Run management:** cancel active runs and replay sequenced run events after reconnecting.
+- **Operational visibility:** expose Prometheus metrics and structured logs.
 
-## Architecture
+## How the agent works
 
-### System overview
+For each message, the API validates the request and conversation ownership, saves the user message, and starts an agent run. The LangGraph workflow loads recent conversation history, retrieves relevant memories and document passages, and asks the LLM to respond. If the model requests a tool, the runtime validates the call, executes it under the tool policy, and returns the result to the model. The final answer is saved and streamed back to the UI.
 
-```mermaid
-flowchart LR
-    User([User]) --> Web
-
-    subgraph Frontend[Next.js frontend]
-        Web[Chat, conversations, memories, knowledge, settings]
-        Client[API client and React Query]
-        Stream[SSE parser and live chat updates]
-        Web --> Client
-        Client --> Stream
-    end
-
-    subgraph Backend[Fastify API]
-        Routes[Auth and REST routes]
-        Ownership[Session and user ownership checks]
-        Runs[RunManager]
-        Upload[Document upload and ingestion]
-        Routes --> Ownership
-        Routes --> Runs
-        Routes --> Upload
-    end
-
-    subgraph Agent[LangGraph agent runtime]
-        Graph[Agent workflow]
-        History[Load conversation history]
-        Context[Retrieve user memories and document passages]
-        Model[Groq chat model]
-        Policy[Tool registry and execution policy]
-        Graph --> History --> Context --> Model
-        Model -->|tool call| Policy
-        Policy -->|tool result| Model
-    end
-
-    subgraph ToolSet[Agent tools]
-        Calc[Calculator]
-        Time[Current time]
-        Search[Read-only web search]
-        Docs[Search uploaded documents]
-        Reminder[Create, list, complete reminders]
-    end
-
-    subgraph Storage[PostgreSQL and pgvector]
-        ConversationDB[(Conversations and messages)]
-        RunDB[(Runs and run events)]
-        MemoryDB[(Memories and embeddings)]
-        DocumentDB[(Documents, chunks, embeddings)]
-        ReminderDB[(Reminders)]
-        UserDB[(Users and sessions)]
-    end
-
-    Client <-->|HTTP API| Routes
-    Stream <-->|SSE| Routes
-    Runs --> Graph
-    Ownership --> UserDB
-    Runs --> ConversationDB
-    Runs --> RunDB
-    Context --> MemoryDB
-    Context --> DocumentDB
-    Upload --> DocumentDB
-    Policy --> Calc
-    Policy --> Time
-    Policy --> Search
-    Policy --> Docs
-    Policy --> Reminder
-    Docs --> DocumentDB
-    Reminder --> ReminderDB
-    Model <-->|Inference| Groq[Groq API]
-    Search <-->|Search request| Tavily[Tavily API]
-    Runs --> Metrics[Metrics and structured logs]
-```
-
-### LangGraph workflow
-
-```mermaid
-flowchart TD
-    Start([START]) --> Mark[mark_running]
-    Mark --> History[load_history]
-    History --> Context[retrieve_context]
-    Context --> Generate[generate_response]
-    Generate --> Route{Model returned?}
-    Route -->|Final answer| Persist[persist_response]
-    Route -->|Tool calls| Limit{Tool or iteration limit reached?}
-    Limit -->|No| Execute[execute_tools]
-    Execute --> Generate
-    Limit -->|Yes| Handle[tool_limit]
-    Handle --> Persist
-    Persist --> Complete[complete_run]
-    Complete --> End([END])
-```
-
-Every node is wrapped in a cancellation guard. The graph loads up to 20 conversation messages, retrieves relevant memories and document chunks, then asks the model to either answer or request a tool. Tool calls are validated and limited; their results go back to the model. The run manager persists ordered events and streams tokens and status events to the browser.
-
-### Message and streaming lifecycle
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant UI as Next.js chat
-    participant API as Fastify API
-    participant RM as RunManager
-    participant Graph as LangGraph
-    participant LLM as Groq
-    participant DB as PostgreSQL
-
-    User->>UI: Send a message
-    UI->>API: Start agent run
-    API->>DB: Validate ownership; save message and run
-    API->>RM: Start background run
-    UI->>API: Connect to SSE stream
-    RM->>Graph: Invoke with user and conversation IDs
-    Graph->>DB: Load history, memories, and document context
-    Graph->>LLM: Generate response with available tools
-    loop Until the final answer
-        LLM-->>Graph: Token or tool request
-        Graph-->>RM: Token and lifecycle event
-        RM->>DB: Persist sequenced events
-        RM-->>UI: Stream events over SSE
-        opt Model requested a tool
-            Graph->>Graph: Validate and execute tool
-            Graph->>LLM: Continue with tool result
-        end
-    end
-    Graph->>DB: Save assistant response and complete run
-```
+The detailed workflow, data relationships, memory lifecycle, document RAG, streaming, and tool-call diagrams are in **[docs/agent-diagrams.md](docs/agent-diagrams.md)**. GitHub renders those Mermaid diagrams; this README stays focused on the project and how to run it.
 
 ## Tools
 
-| Tool | Purpose | Needs configuration |
+| Tool | What it does | Configuration |
 | --- | --- | --- |
-| `calculate` | Arithmetic, powers, modulo, percentages | No |
-| `get_current_time` | Current time in an IANA time zone; defaults to `Africa/Cairo` | No |
-| `search_web` | Read-only web results with source URLs | `TAVILY_API_KEY` |
-| `search_user_documents` | Retrieve relevant excerpts from the current user's files | Uploaded and indexed documents |
-| `create_reminder` | Save a reminder for the current user | PostgreSQL migration |
-| `list_reminders` | List the current user's reminders | PostgreSQL migration |
-| `complete_reminder` | Complete one of the current user's reminders | PostgreSQL migration |
+| `calculate` | Arithmetic, powers, modulo, and percentages | None |
+| `get_current_time` | Reports time in an IANA time zone; defaults to `Africa/Cairo` | None |
+| `search_web` | Read-only web search that returns source URLs and snippets | `TAVILY_API_KEY` |
+| `search_user_documents` | Finds relevant excerpts in the current user's uploaded documents | Indexed documents |
+| `create_reminder` | Saves a reminder for the current user | PostgreSQL |
+| `list_reminders` | Lists the current user's reminders | PostgreSQL |
+| `complete_reminder` | Marks one of the current user's reminders complete | PostgreSQL |
 
-Web search can fail when its key is missing or invalid, the provider rejects a request, or the tool times out. The current UI reports tool status; provider-specific error details and citation verification are improvement areas.
-
-## Tech stack
+## Technology
 
 - **Frontend:** Next.js App Router, React 19, TypeScript, Tailwind CSS, TanStack Query.
-- **API:** Fastify, TypeScript, Zod validation, SSE.
-- **Agent:** LangGraph workflow, Groq LLM provider, tool registry and policy.
-- **Persistence:** PostgreSQL, Drizzle ORM, pgvector for memory and document embeddings.
-- **Monitoring:** Prometheus metrics and structured logs.
+- **API:** Fastify, TypeScript, Zod, Server-Sent Events.
+- **Agent runtime:** LangGraph, Groq LLM provider, Zod-validated tool registry.
+- **Data:** PostgreSQL, Drizzle ORM, pgvector.
+- **Observability:** Prometheus metrics and structured logs.
 
-## Local development
+## Run locally
 
 ### Requirements
 
-- Node.js **20.19+**
-- pnpm **10+**
-- Docker Desktop (or a compatible Docker runtime)
+- Node.js 20.19 or later
+- pnpm 10 or later
+- Docker Desktop or another Docker-compatible runtime
 
 ### Setup
 
-1. Install dependencies from the repository root:
+1. Install workspace dependencies from the repository root:
 
    ```bash
    pnpm install
    ```
 
-2. Copy `.env.example` to the root `.env` for Drizzle commands. The sample uses the local Docker Compose credentials and port. Set `GROQ_API_KEY`; set `TAVILY_API_KEY` to enable web search.
+2. Copy `.env.example` to the repository root as `.env` for database migrations. The sample database URL matches the local Docker Compose service. Add your `GROQ_API_KEY`; add `TAVILY_API_KEY` to enable web search.
 
-3. Copy `.env.example` to `apps/api/.env` as well. The API is launched from the `apps/api` package directory, so this is where `dotenv/config` loads the API's environment. Keep real secrets out of Git.
+3. Copy `.env.example` to `apps/api/.env` too. The API process loads its environment from the API package directory. Keep real API keys out of Git.
 
-4. Start PostgreSQL and apply migrations:
+4. Start PostgreSQL and apply the database migrations:
 
    ```bash
    pnpm db:up
    pnpm db:migrate
    ```
 
-5. Start the API and frontend in separate terminals:
+5. Start the API and web app in separate terminals:
 
    ```bash
    pnpm dev:api
@@ -203,48 +80,55 @@ Web search can fail when its key is missing or invalid, the provider rejects a r
    pnpm dev:web
    ```
 
-6. Open [http://localhost:3000](http://localhost:3000). Create an account at `/register`, then start a conversation.
+6. Open [http://localhost:3000](http://localhost:3000), create an account, and start a conversation.
 
-The API defaults to `http://localhost:4000`. The frontend can override this with `NEXT_PUBLIC_API_URL` in `apps/web/.env.local`.
+The API defaults to `http://localhost:4000`. Set `NEXT_PUBLIC_API_URL` in `apps/web/.env.local` to override the frontend API address.
 
-## Repository layout
+## Project structure
 
 ```text
 apps/
-  api/                  Fastify routes, services, run manager
-  web/                  Next.js dashboard and chat UI
+  api/                  Fastify API, routes, services, and run manager
+  web/                  Next.js application and dashboard
 packages/
-  agent-runtime/        LangGraph workflow and tools
+  agent-runtime/        LangGraph workflow and agent tools
   core/                 Shared domain types and contracts
-  infrastructure/       Drizzle schema, repositories, migrations
-  integrations/         LLM and embedding provider integrations
-  memory/               Memory extraction, persistence, retrieval
+  infrastructure/       Drizzle schema, repositories, and migrations
+  integrations/         LLM, embeddings, and document processing
+  memory/               Memory extraction, persistence, and retrieval
   observability/        Metrics and structured logging
 docs/
-  architecture.md       Expanded system and request-flow diagrams
-  agent-diagrams.md     Detailed Mermaid diagrams for the agent and project
+  agent-diagrams.md     Detailed Mermaid diagrams
+  architecture.md      Architecture notes
 ```
 
-## Project status and known limitations
+## Strengths
 
-This is a **strong portfolio prototype**, not yet a production-ready service. The core architecture is in place: a real graph with conditional tool routing, persistent conversations, streamed events with cancellation/replay, RAG, memory, and observability. The work still needed is mostly reliability, security, and proof that the features behave correctly under real use.
+- **Complete vertical slice:** the project connects a user-facing chat app to a real API, agent workflow, external model provider, and persistent database.
+- **Explicit agent control flow:** LangGraph makes the run lifecycle, retrieval step, conditional tool loop, completion, and tool limits visible in code.
+- **Useful retrieval features:** memories and document chunks are embedded and retrieved in the context of the current user.
+- **Responsive streaming:** tokens can arrive live; durable events support reconnect/replay, and active runs can be cancelled.
+- **Extensible tools:** the registry validates inputs and applies an allow-list and timeout before a tool executes.
+- **Portfolio-ready engineering story:** the project can demonstrate RAG, tool calling, streaming, persistence, and observability together.
 
-- **Identity and deployment security:** session-based login exists in the current API. Before a public launch, add email verification and account recovery, move rate limits to a shared store, validate production cookie/CORS/CSRF behavior, and review secrets, backups, and data retention.
-- **Personal-memory quality:** test goal and preference extraction/retrieval against a curated dataset. Add memory provenance and a clear “I don't have that saved” response when retrieval returns no evidence.
-- **Web-search grounding:** expose provider error details safely, tune timeout/retry behavior, and validate that cited URLs came from tool results and support the statements.
-- **Reminders:** records can be created and completed, but there is no background scheduler or delivery channel yet. Add due-time processing and notifications before describing reminders as alerts.
-- **End-to-end coverage:** run tests against PostgreSQL and the actual SSE/API stack for auth, user-data isolation, streaming, cancellation, document ingestion/search/deletion, memory edits, and reminder ownership.
-- **Operations:** add CI checks, deploy a staging environment, document migrations and recovery, and collect latency/error/cost measurements.
+## Current limitations
 
-## Suggested next steps
+- **Not production-ready yet:** the code has session-based authentication, but public launch still needs account verification/recovery, distributed rate limiting, security review, and tested deployment configuration.
+- **Web citations need verification:** the model is instructed to use returned URLs, but citations are not independently checked against the claims in its answer. Provider errors also need clearer diagnostics in the UI.
+- **Reminders do not notify:** reminders can be stored and completed, but there is no scheduler or notification channel that fires when a due time arrives.
+- **Memory quality needs evaluation:** goal and preference recall should be measured against a curated set of examples, including cases where the correct answer is “I don't know.”
+- **End-to-end confidence needs work:** add PostgreSQL-backed tests for streaming, cancellation, document ingestion/search/deletion, and strict isolation between users' data.
+- **Portfolio visuals are still needed:** add current screenshots of the chat, knowledge, memories, and settings pages, plus a short product demo.
 
-1. Add a tested end-to-end path for creating an account, starting a chat, and receiving streamed tokens.
-2. Add integration tests proving one user's conversations, memories, documents, and reminders cannot be accessed by another user.
-3. Improve web-search observability and citation validation; include a clear UI explanation when the provider is unavailable.
-4. Add a scheduler and notification delivery for reminders, or keep presenting them as saved tasks until delivery exists.
-5. Build a small evaluation set for memory recall, document answers, tool selection, and refusal to invent personal facts.
-6. Deploy a staging version and add screenshots of the chat, knowledge, memories, and settings pages here.
+## Recommended next steps
+
+1. Add end-to-end integration tests for registration, conversation streaming, cancellation, document RAG, memory retrieval, and reminder ownership.
+2. Verify user-data isolation across every API and tool using multiple test users.
+3. Add safe, visible web-search errors and validate citations against the exact tool results.
+4. Add a scheduler and an in-app or email notification channel for reminders.
+5. Create an evaluation set for memory recall, document grounding, tool selection, and unsupported claims.
+6. Add CI, deploy a staging instance, capture real UI screenshots, and document backups and recovery.
 
 ## License
 
-No license file is currently included. Add a `LICENSE` before inviting external contributions or allowing reuse.
+This repository does not currently include a license. Add one before accepting outside contributions or granting reuse rights.
