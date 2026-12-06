@@ -3,6 +3,7 @@ import { Suspense, useState } from "react";
 
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { NotificationProvider } from "@/components/notifications/notification-provider";
 
 interface DashboardLayoutProps {
     children: React.ReactNode;

@@ -66,7 +66,7 @@ export function DocumentUpload({onUploaded,}: DocumentUploadProps) {
                 </h2>
 
                 <p className="mt-1 text-sm text-stone-500">
-                    Add documents to your agent's searchable knowledge base.
+                    Add documents to your agent&apos;s searchable knowledge base.
                 </p>
             </div>
 

@@ -1,6 +1,7 @@
 import type { AppDatabase } from "../db/client.js";
 
 import { createUserRepository } from "./user.repository.js";
+import { createReminderRepository } from "./reminder.repository.js";
 import { createConversationRepository } from "./conversation.repository.js";
 import { createMessageRepository } from "./message.repository.js";
 import {DrizzleAgentRunRepository} from "./agent-run.repository.js";
@@ -11,6 +12,8 @@ import { DrizzleAgentRunEventRepository } from "./agent-run-event.repository.js"
 export function createRepositories(db: AppDatabase) {
     return {
         users: createUserRepository(db),
+
+        reminders: createReminderRepository(db),
 
         conversations: createConversationRepository(db),
 

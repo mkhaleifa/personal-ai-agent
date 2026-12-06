@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSendOnEnter } from "@/hooks/use-chat-preferences";
 
 import {
     ArrowUp,
@@ -15,6 +16,7 @@ interface ChatComposerProps {
 
 export function ChatComposer({onSend, onStop, isRunning,}: ChatComposerProps) {
     const [message, setMessage] = useState("");
+    const { sendOnEnter } = useSendOnEnter();
 
     function handleSubmit(
         event: React.FormEvent<HTMLFormElement>,
@@ -44,7 +46,7 @@ export function ChatComposer({onSend, onStop, isRunning,}: ChatComposerProps) {
                     }
                     onKeyDown={(event) => {
                         if (
-                            event.key === "Enter" &&
+                            event.key === "Enter" && sendOnEnter &&
                             !event.shiftKey
                         ) {
                             event.preventDefault();
@@ -81,7 +83,7 @@ export function ChatComposer({onSend, onStop, isRunning,}: ChatComposerProps) {
             </div>
 
             <p className="mx-auto mt-2 max-w-4xl text-center text-xs text-stone-400">
-                Your assistant can make mistakes. Verify important information.
+                {sendOnEnter ? "Enter to send · Shift + Enter for a new line" : "Enter for a new line · Use the send button to submit"}
             </p>
         </form>
     );

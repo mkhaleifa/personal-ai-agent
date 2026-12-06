@@ -9,6 +9,7 @@ import { getConversation } from "@/services/conversations";
 import { conversationKeys } from "@/hooks/use-conversations";
 
 import { ChatContainer } from "@/components/chat/chat-container";
+import Link from "next/link";
 
 interface ConversationPageProps {
     params: Promise<{
@@ -51,6 +52,8 @@ function ConversationContent({
         data,
         isLoading,
         isError,
+        error,
+        refetch,
     } = useQuery({
         queryKey: conversationKeys.detail(conversationId),
         queryFn: () => getConversation(conversationId),
@@ -69,8 +72,22 @@ function ConversationContent({
                     </h2>
 
                     <p className="mt-2 text-sm text-stone-500">
-                        This conversation could not be loaded.
+                        {error instanceof Error
+                            ? error.message
+                            : "This conversation could not be loaded."}
                     </p>
+                    <div className="mt-5 flex items-center justify-center gap-4">
+                        <button
+                            type="button"
+                            onClick={() => void refetch()}
+                            className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white hover:bg-stone-700"
+                        >
+                            Try again
+                        </button>
+                        <Link href="/chat" className="text-sm font-medium text-stone-600 underline underline-offset-4">
+                            Back to conversations
+                        </Link>
+                    </div>
                 </div>
             </div>
         );
