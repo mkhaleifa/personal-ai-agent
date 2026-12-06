@@ -117,12 +117,8 @@ docs/
 - **Web citations need verification:** the model is instructed to use returned URLs, but citations are not independently checked against the claims in its answer. Provider errors also need clearer diagnostics in the UI.
 - **Reminders do not notify:** reminders can be stored and completed, but there is no scheduler or notification channel that fires when a due time arrives.
 - **Memory quality needs evaluation:** goal and preference recall should be measured against a curated set of examples, including cases where the correct answer is “I don't know.”
-- **End-to-end confidence needs work:** add PostgreSQL-backed tests for streaming, cancellation, document ingestion/search/deletion, and strict isolation between users' data.
-- **Portfolio visuals are still needed:** add current screenshots of the chat, knowledge, memories, and settings pages, plus a short product demo.
 
 ## Recommended next steps
-
-1. Add end-to-end integration tests for registration, conversation streaming, cancellation, document RAG, memory retrieval, and reminder ownership.
 2. Verify user-data isolation across every API and tool using multiple test users.
 3. Add safe, visible web-search errors and validate citations against the exact tool results.
 4. Add a scheduler and an in-app or email notification channel for reminders.
