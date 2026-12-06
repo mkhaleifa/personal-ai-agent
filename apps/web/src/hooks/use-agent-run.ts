@@ -83,13 +83,13 @@ export function useAgentRun(
     }, [conversationId, queryClient]);
 
     const handleEvent = useCallback(
-        (seq: number, event: AgentStreamEvent) => {
+        (seq: number | null, event: AgentStreamEvent) => {
             // Prevent duplicate processing after reconnecting.
-            if (seq <= lastSeqRef.current) {
+            if (seq !== null && seq <= lastSeqRef.current) {
                 return;
             }
 
-            lastSeqRef.current = seq;
+            if (seq !== null) lastSeqRef.current = seq;
 
             switch (event.type) {
                 case "run_started": {
@@ -402,8 +402,8 @@ export function useAgentRun(
         sendMessage,
         stopRun,
         isRunning:
-    status === "connecting" ||
-    status === "streaming" ||
-    status === "cancelling",
+            status === "connecting" ||
+            status === "streaming" ||
+            status === "cancelling",
     };
 }

@@ -48,19 +48,10 @@ interface MemoryEditorProps {
     }) => Promise<void>;
 }
 
-function MemoryEditor({
-                          memory,
-                          saving,
-                          onClose,
-                          onSave,
-                      }: MemoryEditorProps) {
+function MemoryEditor({memory, saving, onClose, onSave,}: MemoryEditorProps) {
     const [content, setContent] = useState(memory.content);
-    const [confidence, setConfidence] = useState(
-        String(memory.confidence),
-    );
-    const [importance, setImportance] = useState(
-        String(memory.importance),
-    );
+    const [confidence, setConfidence] = useState(String(memory.confidence),);
+    const [importance, setImportance] = useState(String(memory.importance),);
     const [error, setError] = useState<string | null>(null);
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {

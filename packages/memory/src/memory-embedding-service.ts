@@ -13,8 +13,7 @@ export interface MemoryEmbeddingServiceDependencies {
 
 export class MemoryEmbeddingService {
     constructor(
-        private readonly dependencies:
-        MemoryEmbeddingServiceDependencies,
+        private readonly dependencies: MemoryEmbeddingServiceDependencies,
     ) {}
 
     async refreshMemoryEmbedding(

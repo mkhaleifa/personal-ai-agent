@@ -50,7 +50,6 @@ export async function registerMemoryRoutes(
         headers: Record<string, string | string[] | undefined>;
     }): Promise<string | null> {
         const userId = request.headers["x-user-id"];
-
         if (
             typeof userId !== "string" ||
             !z.string().uuid().safeParse(userId).success
@@ -86,7 +85,6 @@ export async function registerMemoryRoutes(
             userId,
             parsed.data,
         );
-
         return reply.send({
             data: memories,
         });
@@ -103,7 +101,6 @@ export async function registerMemoryRoutes(
         }
 
         const params = paramsSchema.safeParse(request.params);
-
         if (!params.success) {
             return reply.code(400).send({
                 error: "Invalid memory ID",
@@ -114,13 +111,11 @@ export async function registerMemoryRoutes(
             params.data.id,
             userId,
         );
-
         if (!memory) {
             return reply.code(404).send({
                 error: "Memory not found",
             });
         }
-
         return reply.send({
             data: memory,
         });
@@ -135,7 +130,6 @@ export async function registerMemoryRoutes(
                 error: "A valid user is required",
             });
         }
-
         const params = paramsSchema.safeParse(request.params);
 
         if (!params.success) {
@@ -143,9 +137,7 @@ export async function registerMemoryRoutes(
                 error: "Invalid memory ID",
             });
         }
-
         const body = updateSchema.safeParse(request.body);
-
         if (!body.success) {
             return reply.code(400).send({
                 error: "Invalid memory update",

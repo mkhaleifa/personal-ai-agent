@@ -1,5 +1,5 @@
 "use client";
-
+import { useLayoutEffect, useRef } from "react";
 import type { Message } from "@/types/message";
 import type {
     AgentRunStatus,
@@ -28,8 +28,28 @@ export function MessageList({messages, pending, status, tools, context, error,}:
             message.role === "assistant",
     );
 
+    const messagesRef = useRef<HTMLDivElement>(null);
+    const latestMessage = visibleMessages.at(-1)?.content;
+    const toolState = tools.map((tool) => tool.status).join(",");
+
+    useLayoutEffect(() => {
+        const element = messagesRef.current;
+        if (element) {
+            element.scrollTop = element.scrollHeight;
+        }
+    }, [
+        latestMessage,
+        pending?.user.content,
+        pending?.assistantContent,
+        toolState,
+        error,
+        status,
+    ]);
+
     return (
-        <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6">
+        <div
+            ref={messagesRef}
+            className="mx-auto min-h-0 w-full max-w-4xl flex-1 flex-col gap-6 overflow-y-auto px-4 py-8 sm:px-6">
             {visibleMessages.length === 0 && !pending && (
                 <div className="flex flex-1 flex-col items-center justify-center text-center">
                     <h2 className="text-lg font-semibold text-stone-900">

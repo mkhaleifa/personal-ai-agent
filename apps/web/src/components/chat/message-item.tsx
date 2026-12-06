@@ -1,3 +1,5 @@
+import { MarkdownContent } from "./markdown-content";
+
 interface MessageItemProps {
     role: "user" | "assistant";
     content: string;
@@ -24,7 +26,7 @@ export function MessageItem({role, content,}: MessageItemProps) {
                         Assistant
                     </p>
                 )}
-                {content}
+                {isUser ? content : <MarkdownContent content={content} />}
             </div>
         </div>
     );

@@ -56,10 +56,7 @@ export function useUpdateMemory() {
     const queryClient = useQueryClient();
 
     return useMutation({
-        mutationFn: ({
-                         id,
-                         input,
-                     }: {
+        mutationFn: ({id, input,}: {
             id: string;
             input: UpdateMemoryInput;
         }) => updateMemory(id, input),
