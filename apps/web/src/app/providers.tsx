@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -6,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 
 import { useState } from "react";
+import { NotificationProvider } from "@/components/notifications/notification-provider";
 
 interface ProvidersProps {
     children: React.ReactNode;
@@ -31,6 +33,7 @@ export function Providers({ children }: ProvidersProps) {
     return (
         <QueryClientProvider client={queryClient}>
             {children}
+            <NotificationProvider />
         </QueryClientProvider>
     );
 }

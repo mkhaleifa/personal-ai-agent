@@ -438,14 +438,31 @@ export class RunManager {
             );
 
             if (memoryIngestion) {
-                void memoryIngestion
-                    .ingest(input.userId, [
+                const currentUserMessage = {
+                    id: input.userMessageId,
+                    role: "user" as const,
+                    content: input.userMessageContent,
+                };
+
+                // Profile corrections are deterministic and must be visible to
+                // the next turn before this run is announced as complete.
+                try {
+                    await memoryIngestion.ingestExplicitProfileFacts(
+                        input.userId,
+                        currentUserMessage,
+                    );
+                } catch (error) {
+                    logger.warn(
                         {
-                            id: input.userMessageId,
-                            role: "user",
-                            content: input.userMessageContent,
+                            err: error,
+                            runId: input.runId,
                         },
-                    ])
+                        "Explicit profile memory update failed",
+                    );
+                }
+
+                void memoryIngestion
+                    .ingest(input.userId, [currentUserMessage])
                     .catch((error) =>
                         logger.error(
                             {
