@@ -38,6 +38,21 @@ export async function createConversation(
     return response.data;
 }
 
+export async function updateConversationTitle(
+    id: string,
+    title: string,
+): Promise<Conversation> {
+    const response = await apiRequest<ApiResponse<Conversation>>(
+        `/api/conversations/${encodeURIComponent(id)}`,
+        {
+            method: "PATCH",
+            body: JSON.stringify({ title }),
+        },
+    );
+
+    return response.data;
+}
+
 export async function getConversation(
     id: string
 ): Promise<ConversationDetails> {

@@ -10,6 +10,7 @@ import {
     getConversations,
     createConversation,
     deleteConversation,
+    updateConversationTitle,
 } from "@/services/conversations";
 
 import type {
@@ -95,6 +96,27 @@ export function useDeleteConversation() {
             await queryClient.invalidateQueries({
                 queryKey: conversationKeys.all,
             });
+        },
+    });
+}
+
+/** Rename a conversation and refresh its sidebar and chat header data. */
+export function useUpdateConversationTitle() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ id, title }: { id: string; title: string }) =>
+            updateConversationTitle(id, title),
+
+        onSuccess: async (conversation) => {
+            await Promise.all([
+                queryClient.invalidateQueries({
+                    queryKey: conversationKeys.all,
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: conversationKeys.detail(conversation.id),
+                }),
+            ]);
         },
     });
 }

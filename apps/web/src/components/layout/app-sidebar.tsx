@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -16,15 +17,21 @@ import {
     Trash2,
     LoaderCircle,
     PanelLeftClose,
+    LogOut,
+    Pencil,
+    Check,
+    X,
 } from "lucide-react";
 
 import {
     useConversations,
     useCreateConversation,
     useDeleteConversation,
+    useUpdateConversationTitle,
 } from "@/hooks/use-conversations";
 
 import type { Conversation } from "@/types/conversation";
+import { apiRequest } from "@/lib/api-client";
 
 interface AppSidebarProps {
     onNavigate?: () => void;
@@ -62,13 +69,42 @@ function getConversationGroup(dateValue: string): string {
     return "Earlier";
 }
 
-function ConversationItem({conversation, active, onSelect, onDelete, deleting,}: {
+function ConversationItem({conversation, active, onSelect, onDelete, onRename, deleting,}: {
     conversation: Conversation;
     active: boolean;
     onSelect: () => void;
     onDelete: () => void;
+    onRename: (title: string) => Promise<void>;
     deleting: boolean;
 }) {
+    const [editing, setEditing] = useState(false);
+    const [draftTitle, setDraftTitle] = useState(conversation.title || "New conversation");
+    const [saving, setSaving] = useState(false);
+    const [renameError, setRenameError] = useState(false);
+
+    function startEditing() {
+        setDraftTitle(conversation.title || "New conversation");
+        setRenameError(false);
+        setEditing(true);
+    }
+
+    async function saveTitle(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const title = draftTitle.trim();
+        if (!title || saving) return;
+
+        setSaving(true);
+        setRenameError(false);
+        try {
+            await onRename(title);
+            setEditing(false);
+        } catch {
+            setRenameError(true);
+        } finally {
+            setSaving(false);
+        }
+    }
+
     return (
         <div
             className={`group flex items-center gap-1 rounded-md px-2 py-1 transition-colors ${
@@ -77,22 +113,64 @@ function ConversationItem({conversation, active, onSelect, onDelete, deleting,}:
                     : "text-stone-600 hover:bg-stone-100 hover:text-stone-950"
             }`}
         >
-            <Link
-                href={`/chat/${conversation.id}`}
-                onClick={onSelect}
-                className="flex min-w-0 flex-1 items-center gap-2 py-1.5"
-            >
-                <MessageSquare
-                    size={15}
-                    className="shrink-0 text-stone-500"
-                />
+            {editing ? (
+                <form onSubmit={saveTitle} className="flex min-w-0 flex-1 items-center gap-1 py-1">
+                    <input
+                        autoFocus
+                        value={draftTitle}
+                        onChange={(event) => setDraftTitle(event.target.value)}
+                        maxLength={200}
+                        aria-label="Conversation title"
+                        className={`h-8 min-w-0 flex-1 rounded border bg-white px-2 text-sm outline-none focus:ring-2 ${
+                            renameError ? "border-red-400 focus:ring-red-100" : "border-stone-300 focus:ring-stone-200"
+                        }`}
+                    />
+                    <button
+                        type="submit"
+                        disabled={!draftTitle.trim() || saving}
+                        aria-label="Save conversation title"
+                        title="Save title"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-stone-600 hover:bg-stone-200 disabled:opacity-50"
+                    >
+                        {saving ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={15} />}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setEditing(false)}
+                        disabled={saving}
+                        aria-label="Cancel title edit"
+                        title="Cancel"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-stone-500 hover:bg-stone-200"
+                    >
+                        <X size={15} />
+                    </button>
+                </form>
+            ) : (
+                <Link
+                    href={`/chat/${conversation.id}`}
+                    onClick={onSelect}
+                    className="flex min-w-0 flex-1 items-center gap-2 py-1.5"
+                >
+                    <MessageSquare size={15} className="shrink-0 text-stone-500" />
+                    <span className="truncate text-sm">
+                        {conversation.title || "New conversation"}
+                    </span>
+                </Link>
+            )}
 
-                <span className="truncate text-sm">
-                    {conversation.title || "New conversation"}
-                </span>
-            </Link>
+            {!editing && (
+                <button
+                    type="button"
+                    onClick={startEditing}
+                    aria-label={`Rename ${conversation.title || "conversation"}`}
+                    title="Rename conversation"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-stone-400 opacity-100 transition hover:bg-stone-200 hover:text-stone-800 focus:opacity-100 focus:outline-none md:opacity-0 md:group-hover:opacity-100"
+                >
+                    <Pencil size={14} />
+                </button>
+            )}
 
-            <button
+            {!editing && <button
                 type="button"
                 onClick={onDelete}
                 disabled={deleting}
@@ -112,7 +190,8 @@ function ConversationItem({conversation, active, onSelect, onDelete, deleting,}:
                 ) : (
                     <Trash2 size={14} />
                 )}
-            </button>
+            </button>}
+            {renameError && <span role="alert" className="sr-only">Could not rename conversation.</span>}
         </div>
     );
 }
@@ -120,6 +199,7 @@ function ConversationItem({conversation, active, onSelect, onDelete, deleting,}:
 export function AppSidebar({onNavigate, onClose,}: AppSidebarProps) {
     const pathname = usePathname();
     const router = useRouter();
+    const queryClient = useQueryClient();
 
     const [search, setSearch] = useState("");
 
@@ -132,6 +212,7 @@ export function AppSidebar({onNavigate, onClose,}: AppSidebarProps) {
 
     const createMutation = useCreateConversation();
     const deleteMutation = useDeleteConversation();
+    const renameMutation = useUpdateConversationTitle();
 
     const activeConversationId = pathname.startsWith("/chat/")
         ? pathname.split("/")[2]
@@ -172,6 +253,17 @@ export function AppSidebar({onNavigate, onClose,}: AppSidebarProps) {
             onNavigate?.();
         } catch (error) {
             console.error("Failed to create conversation:", error);
+        }
+    }
+
+    async function handleSignOut() {
+        try {
+            await apiRequest<void>("/api/auth/logout", { method: "POST" });
+        } catch {
+            // Clear local user data and return to sign-in even if the API is unreachable.
+        } finally {
+            queryClient.clear();
+            router.replace("/login");
         }
     }
 
@@ -377,6 +469,9 @@ export function AppSidebar({onNavigate, onClose,}: AppSidebarProps) {
                                             onDelete={() =>
                                                 handleDeleteConversation(conversation)
                                             }
+                                            onRename={async (title) => {
+                                                await renameMutation.mutateAsync({ id: conversation.id, title });
+                                            }}
                                         />
                                     ))}
                                 </div>
@@ -432,6 +527,14 @@ export function AppSidebar({onNavigate, onClose,}: AppSidebarProps) {
                         <Settings size={17} />
                         Settings
                     </Link>
+                    <button
+                        type="button"
+                        onClick={() => void handleSignOut()}
+                        className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900"
+                    >
+                        <LogOut size={17} />
+                        Sign out
+                    </button>
                 </div>
 
                 <div className="mt-3 border-t border-stone-100 pt-3">
